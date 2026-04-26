@@ -318,16 +318,34 @@ Im Test können wir einfach eine Mock-Datenbank übergeben. -->
 <br>
 
 ```ts
+// Diese Funktion ist async, weil sie eine async Funktion aufruft
 declare async function getUser(id: number): Promise<User>;
+
+// Diese Funktion MUSS nun auch async sein, nur weil sie getUser aufruft
+async function renderUser(id: number): Promise {
+  const user = await getUser(id);
+  console.log(user);
+}
+
+// Und diese auch...
+async function main(): Promise {
+  await renderUser(1);
+}
 ```
 
-<br>
 <br>
 
 <!-- prettier-ignore -->
 ```ts
-declare function getUser(id: number): 
-  Effect<User, NotFoundError, UserRepo>;
+// Kein async/await – einfach ein Effect
+const getUser = (id: number): Effect => ...
+
+// Kein async nötig – einfache Komposition
+const renderUser = (id: number): Effect =>
+  pipe(getUser(id), Effect.map(user => console.log(user)))
+
+// Erst hier, am Rand des Programms, führen wir aus
+Effect.runPromise(renderUser(1))
 ```
 
 <!-- Ein weiterer großer Vorteil von Effect ist die Abstraktion zwischen synchronem und asynchronem Code.
@@ -335,8 +353,8 @@ declare function getUser(id: number):
 In normalem JavaScript können wir asynchrone Funktionen nur aus anderen asynchronen Funktionen aufrufen –
 das sogenannte „Coloring Problem": async-Funktionen „färben" alles, was sie aufruft, ebenfalls async.
 
-Effect löst dieses Problem, indem es gar nicht zwischen sync und async unterscheidet.
-Es gibt nur einen Effect-Typen – egal ob die zugrundeliegende Operation synchron oder asynchron ist.
+Mit Effect verschwindet dieses Problem – es gibt nur einen Typen, egal ob sync oder async:
+
 -->
 
 ---
@@ -404,7 +422,9 @@ async, asyncEffect, asyncEither, asyncOption, die, dieMessage, dieSync, fail, fa
 </v-click>
 
 <!-- Wir koemmen nun zu dem Punkt, wo wir einen Effekt erstellen.
-Wir gehen ueber 7 funktionen, die einen effekt erstellen. Laut doku gibt es ueber 20 funktionen. Das werden wir aber heute nicht abdecken. -->
+Wir schauen uns heute 7 funktionen an, die einen effekt erstellen.
+
+Laut doku gibt es ueber 20. Aber die werden wir uns heute nicht anschauen. -->
 
 ---
 
@@ -422,7 +442,38 @@ Wir gehen ueber 7 funktionen, die einen effekt erstellen. Laut doku gibt es uebe
 
 </v-click>
 
-<!-- how do we pull or 'extract' the value out? -->
+<!-- Wie wir am Anfang schon in der Definition gesehen haben, zeichnet Effekte aus, dass sie lazy sind. Sie tun also nichts, sie beschreiben lediglich was sie in der theorie machen.
+
+Wie koennen wir nun also Werte aus Effekten extrahieren. -->
+
+---
+
+```ts
+const myEffect = Effect.succeed(42);
+
+// runSync – für synchrone Effects
+const value = Effect.runSync(myEffect);
+console.log(value); // 42
+
+// runPromise – für asynchrone Effects
+const value2 = await Effect.runPromise(myEffect);
+console.log(value2); // 42
+
+// runSyncExit – Fehler wird nicht geworfen, sondern als Wert zurückgegeben
+const exit = Effect.runSyncExit(Effect.fail("etwas ist schiefgelaufen"));
+console.log(exit);
+// { _tag: 'Failure', cause: { _tag: 'Fail', error: 'etwas ist schiefgelaufen' } }
+```
+
+<!--
+
+Der Unterschied zwischen `runPromise` und `runSyncExit` / `runPromiseExit`:
+- Ohne `Exit`: Ein Fehler wird als Exception geworfen – aber das ist in Ordnung,
+  denn wir befinden uns bereits am Rand des Programms. Innerhalb des Effects
+  haben wir alle Fehler bereits sauber mit Kombinatoren wie `catchAll` behandelt.
+- Mit `Exit`: Der Fehler wird als Wert zurückgegeben – nützlich, wenn wir
+  das Ergebnis noch weiterverarbeiten wollen, z.B. für Logging oder Tests.
+-->
 
 ---
 
@@ -440,10 +491,16 @@ const doubleDate = () => {
 };
 ```
 
- <!-- can only create simple effects, can only run them to get values
-  with functions we can compose them like this
- how do we do this in effect
-  -->
+ <!--
+Bisher können wir nur einfache Effects erstellen und sie ausführen, um Werte zu erhalten.
+Was uns noch fehlt, ist die Möglichkeit, Effects miteinander zu komponieren – also zu verknüpfen.
+
+Mit gewöhnlichen Funktionen ist das einfach: Wir rufen eine Funktion auf,
+nehmen ihren Rückgabewert und übergeben ihn an die nächste Funktion.
+
+Wie machen wir das aber mit Effects?
+
+-->
 
 ---
 
@@ -468,7 +525,8 @@ const doubleDate = Effect.sync(() => {
 
 </v-click>
 
-<!-- Das hier ist ein Anti-Pattern: Effects innerhalb von anderen Effects auszuführen.
+<!--
+Das hier ist ein Anti-Pattern: Effects innerhalb von anderen Effects auszuführen.
 Effects sollten nur an den äußersten Stellen des Programms ausgeführt werden –
 also zum Beispiel im Einstiegspunkt der Anwendung.
 Stattdessen verwenden wir Kombinatoren, um Effects zu komponieren. -->
@@ -482,6 +540,47 @@ Stattdessen verwenden wir Kombinatoren, um Effects zu komponieren. -->
 - `tap`: Führe einen Seiteneffekt aus, ohne den Wert zu ändern
 - `all`: Führe mehrere Effects zu einem einzigen Effect zusammen
 
+<!--
+Kombinatoren sind Funktionen, die Effects miteinander verknüpfen –
+ohne sie auszuführen. So bauen wir unser Programm Schritt für Schritt auf.
+-->
+
+---
+
+```ts
+const two = 2;
+console.log(two); //2
+
+// map: wert wird transformiert und gibt gewohnlichen Wert zurück
+const doubled = Effect.map(two, (date) => date * 2 // Wert kein Effect, sondern Nummer);
+console.log(doubled); // Effect.Effect<number, never, never>
+
+// flatMap:
+const saved = Effect.flatMap(doubled, (value) =>
+  // Dieser Schritt gibt selbst wieder ein effect zurück
+  Effect.tryPromise(() => db.save(value)),
+);
+console.log(saved); // Effect<void, UnknownException, never>
+// ohne flatMap: //Effect<Effect<void, UnknownException, never>, never, never>
+
+// tap: Loggen, ohne den Wert zu verändern – der Effect gibt weiterhin den User zurück
+const withLogging = Effect.tap(saved, (value) =>
+  Effect.sync(() => console.log("Gespeichert:", value)),
+);
+
+// all: Mehrere Effects gleichzeitig ausführen und die Ergebnisse zusammenführen
+const getUser = Effect.succeed({ name: "Alice" });
+const getConfig = Effect.succeed({ theme: "dark" });
+const combined = Effect.all([getUser, getConfig]);
+console.log(Effect.runSync(combined))
+// Ergebnis: [{ name: "Alice" }, { theme: "dark" }]
+```
+
+<!-- Der entscheidende Unterschied zu gewöhnlichen Funktionen:
+Wir komponieren hier nur Beschreibungen – nichts wird tatsächlich ausgeführt.
+Erst am Rand des Programms mit `runSync` oder `runPromise` passiert etwas.
+-->
+
 ---
 
 # Fehlerbehandlung
@@ -491,6 +590,137 @@ Stattdessen verwenden wir Kombinatoren, um Effects zu komponieren. -->
 - `mapError`: Transformiere den Fehler eines Effects
 - `match`: Behandele beide Fälle
 - `either`: Verschiebe den Fehler in den Erfolgskanal
+
+<!--
+Wir haben jetzt gesehen, wie wir Effects erstellen und komponieren können.
+Aber was passiert, wenn etwas schiefläuft? Wie geht Effect nun so viel besser mit Fehlern um?
+-->
+
+---
+
+```ts
+class NotFoundError {
+  readonly _tag = "NotFoundError";
+}
+class NetworkError {
+  readonly _tag = "NetworkError";
+}
+
+const getUser = Effect.fail(new NotFoundError());
+```
+
+<!--
+Wir definieren zunächst zwei Fehlerklassen mit einem `_tag` Feld.
+Dieses Tag ist wichtig – es ermöglicht uns später, gezielt auf einzelne Fehlertypen zu reagieren.
+
+`getUser` ist ein Effect, der immer einen `NotFoundError` wirft.
+Im Typsystem sehen wir das sofort: `Effect<never, NotFoundError, never>`
+
+Wie koennen wir nun mit den Fehlern umgehen?
+-->
+
+---
+
+```ts
+// catchAll: Alle Fehler abfangen und einen Standardwert zurückgeben
+const recovered = Effect.catchAll(getUser, (error) =>
+  Effect.succeed({ name: "Gast" }),
+);
+// Effect<User, never, never> – kein Fehler mehr möglich
+
+// catchTag: Nur einen bestimmten Fehler abfangen
+const recovered2 = Effect.catchTag(getUser, "NotFoundError", (error) =>
+  Effect.succeed({ name: "Gast" }),
+);
+// NetworkError würde hier weitergegeben werden
+```
+
+<!--
+`catchAll` fängt jeden Fehler ab – der Fehlertyp im Effect verschwindet komplett zu `never`.
+Das ist nützlich, wenn wir uns nicht für den genauen Fehlertyp interessieren.
+
+`catchTag` ist präziser: Wir reagieren nur auf `NotFoundError`.
+Hätte unser Effect auch einen `NetworkError`, würde dieser weitergegeben werden –
+der Compiler erinnert uns daran, dass wir ihn noch behandeln müssen.
+
+Manchmal wollen wir den Fehler aber nicht abfangen, sondern nur transformieren.
+-->
+
+---
+
+```ts
+// mapError: Den Fehler transformieren, z.B. für eine einheitliche Fehlerstruktur
+const mapped = Effect.mapError(getUser, (error) => ({
+  message: "Benutzer nicht gefunden",
+  code: 404,
+}));
+
+// match: Beide Fälle behandeln – Erfolg und Fehler
+const message = Effect.match(getUser, {
+  onFailure: (error) => "Fehler: Benutzer nicht gefunden",
+  onSuccess: (user) => `Hallo, ${user.name}!`,
+});
+// Effect<string, never, never> – immer ein string, nie ein Fehler
+
+// either: Fehler in den Erfolgskanal verschieben
+const result = Effect.either(getUser);
+// Effect<Either<User, NotFoundError>, never, never>
+// Wir können nun mit map auf das Either reagieren, ohne Fehlerbehandlung zu erzwingen
+```
+
+<!--
+`mapError` transformiert den Fehler, ohne ihn abzufangen – nützlich, um Fehler in ein
+einheitliches Format zu bringen, z.B. für eine API-Antwort.
+
+`match` behandelt beide Fälle gleichzeitig – Erfolg und Fehler – und gibt immer denselben Typ zurück.
+Der Fehlertyp verschwindet komplett, weil wir beide Fälle explizit behandelt haben.
+
+`either` ist besonders: Es verschiebt den Fehler in den Erfolgskanal als `Either`-Typ.
+So können wir den Fehler wie einen gewöhnlichen Wert weitergeben und später behandeln –
+ohne dass der Compiler uns sofort zur Fehlerbehandlung zwingt.
+
+Der entscheidende Vorteil gegenüber try/catch:
+Der Compiler zwingt uns, alle möglichen Fehlertypen zu behandeln.
+Vergessen wir einen Fehlerfall, sehen wir das sofort im Typsystem – nicht erst zur Laufzeit.
+-->
+
+---
+
+# Weitere wichtige Konzepte in Effect
+
+# Konzepte, die ihr spaeter auch verwenden werdet
+
+- Schema: Datenvalidierung und -transformation
+- Context / Layer: Dependency Injection
+- Config: Konfigurationswerte aus der Umgebung
+- Gen: Effects mit Generator-Syntax schreiben
+
+---
+
+# Fortgeschrittene Konzepte
+
+- Stream – Umgang mit mehreren Werten über Zeit
+- Schedule – Wiederholen und Retry-Logik
+- Ref – Zustandsverwaltung
+- Queue / PubSub – Kommunikation zwischen Fibers
+- Fiber – Nebenläufigkeit
+
+- STM – Atomare Transaktionen
+- Layer – Komplexe Dependency Graphs
+- Scope – Ressourcenverwaltung
+- FiberRef – Fiber-lokaler Zustand
+- Metric / Tracer – Observability
+
+<!--
+Wir haben jetzt die wichtigsten Grundbausteine von Effect kennengelernt:
+Effects erstellen, komponieren und Fehler behandeln.
+
+Effect bietet aber noch viele weitere mächtige Konzepte.
+
+Ich kann euch nur wirklich die Dokumentation ans Herz legen. Hier werden viele Beispiele aufgefuehrt und gut erklaert.
+
+Fragen zu unserer heutigen Session werde ich gerne versuchen zu beantworten.
+-->
 
 ---
 
