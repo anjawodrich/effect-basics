@@ -1,7 +1,7 @@
 ---
 theme: default
 title: Effect Basics
-author: Ethan Niser
+author: Anja Wodrich
 lineNumbers: false
 record: false
 highlighter: shiki
@@ -14,6 +14,13 @@ info: |
 ---
 
 # Einführung in grundlegende Effect-Konzepte
+
+<!-- Folien basieren auf den Vortrag von Ethan Niser waehrend der @Effectful Days 2024.
+
+Link zu dem Vortrag befindet sich hinten in den Folien.
+
+Die Folien koennt ihr euch in Obsidian anschauen.
+-->
 
 ---
 
@@ -38,7 +45,6 @@ Das sind alles großartige Dinge, aber der Kern davon ist ein Framework, das uns
   - Kombinatoren
   - Fehlerbehandlung
   - Weitere Effect Konzepte
-  - Q & A
 
   </v-clicks>
 
@@ -69,15 +75,18 @@ Die formale Definition von einem Effekt lautet: -->
 also „Etwas, das durch eine Ursache oder einen Akteur hervorgebracht wird"
 
 Wenn wir Programme schreiben, haben wir Effekte, die sich auf die Außenwelt auswirken.
-Manche Programmiersprachen versuchen, diese Seiteneffekte zu strukturieren und einzufangen,
+Manche Programmiersprachen, wie Haskell, versuchen, diese Seiteneffekte zu strukturieren und einzufangen,
 damit sie leichter kontrollierbar sind.
 
 Beispiele für Seiteneffekte:
 - Datenbankzugriffe
-- HTTP-Anfragen
-- Schreiben in eine Datei
+- HTTP-Anfragen -> der Server koennte down sein und das Ergebnis anders als erwartet. das Ergebnis haengt also von etwas ausserhalb unseres Programms ab.
+- Schreiben in eine Datei -> Festplatte koennte voll sein, Berechtigungen fehlen.
 
-Und dann haben wir den Effect-Typen, der den Kern von Effect ausmacht.
+typescript hat das von haus aus nicht. und da kommen wir dann zu dem Effekt typen.
+
+Der Effect-Typen ist der Kern von Effect. Hierzu kommen wir aber spaeter noch.
+
 Geht man auf die Webseite von Effect, findet man folgende Definition:
 -->
 
@@ -180,7 +189,7 @@ function Outer(): number | Error {
 
 <h2 v-click>Gezwungen, Fehler an <b>jeder</b> einzelnen Stelle zu behandeln, auch wenn es uns egal ist</h2>
 
-<!-- Anhand dieses Beispiels sehen wir das Problem zusammengesetzter Funktionen mit Unions.
+<!-- Anhand dieses Beispiels sehen wir das Problem kombinierter Funktionen mit Unions.
 
 Wir haben eine äußere Funktion `Outer`, die eine innere Funktion `Inner` aufruft –
 beide können Fehler zurückgeben.
@@ -346,29 +355,28 @@ async function main(): Promise {
 }
 ```
 
-<br>
+<!-- Ein weiterer großer Vorteil von Effect ist die Abstraktion zwischen synchronem und asynchronem Code.
 
-<!-- prettier-ignore -->
+In normalem JavaScript können wir asynchrone Funktionen nur aus anderen asynchronen Funktionen aufrufen –
+das fuehrt zu einem „Coloring Problem": async-Funktionen „färben" alles, was sie aufruft, ebenfalls async.
+
+-->
+
+---
+
 ```ts
 // Kein async/await – einfach ein Effect
 const getUser = (id: number): Effect => ...
 
 // Kein async nötig – einfache Komposition
 const renderUser = (id: number): Effect =>
-  pipe(getUser(id), Effect.map(user => console.log(user)))
+pipe(getUser(id), Effect.map(user => console.log(user)))
 
 // Erst hier, am Rand des Programms, führen wir aus
 Effect.runPromise(renderUser(1))
 ```
 
-<!-- Ein weiterer großer Vorteil von Effect ist die Abstraktion zwischen synchronem und asynchronem Code.
-
-In normalem JavaScript können wir asynchrone Funktionen nur aus anderen asynchronen Funktionen aufrufen –
-das fuehrt zu einem „Coloring Problem": async-Funktionen „färben" alles, was sie aufruft, ebenfalls async.
-
-Mit Effect verschwindet dieses Problem – es gibt nur einen Typen, egal ob sync oder async:
-
--->
+<!-- Mit Effect verschwindet dieses Problem – es gibt nur einen Typen, egal ob sync oder async: -->
 
 ---
 
@@ -411,6 +419,19 @@ const now = Effect.sync(() => Date.now()); // Effect<number, never, never>
 const parsed = Effect.try(() => JSON.parse("{ ungültiges json }")); // Effect<any, UnknownException, never>
 ```
 
+<!--
+succeed / fail wrappen einfache, bereits bekannte Werte in einen Effect – kein Code wird ausgeführt, nur ein Wert verpackt.
+
+sync wrapt eine synchrone Funktion, die keinen Fehler werfen kann. Der Rückgabetyp im Fehler-Slot ist never.
+
+try ist wie sync, aber für Funktionen die potenziell werfen können – z.B. JSON.parse.
+Effect fängt den Fehler automatisch ab und verpackt ihn als UnknownException im Fehler-Slot.
+Kein try/catch nötig.
+
+Faustregel: Wert schon bekannt → succeed/fail.
+Synchrone Funktion, sicher → sync.
+Synchrone Funktion, könnte werfen → try. -->
+
 ---
 
 ```ts
@@ -431,10 +452,14 @@ const fileContent = Effect.async<string, Error>((resume) => {
 ```
 
 <!--
-Der Unterschied zwischen `sync` und `try` bzw. `promise` und `tryPromise`:
-- async: fuer asynchrone Operationen. zwar kein promise, aber fs.readFile ist eine asynchrone operation.
-- Ohne `try`: Wir versprechen dem Compiler, dass kein Fehler auftreten kann
-- Mit `try`: Mögliche Fehler werden als `UnknownException` im Typsystem sichtbar
+promise wrаpt eine async Funktion, die nie rejecten wird – der Fehler-Slot bleibt never. Vertrauensvorschuss an die API.
+
+tryPromise ist die sichere Variante: rejectet die Promise doch, fängt Effect den Fehler als UnknownException ab. Im Zweifel immer tryPromise bevorzugen.
+
+async ist für Callback-basierte APIs, die kein Promise zurückgeben – z.B. Node's fs.readFile.
+Man bekommt eine resume-Funktion und ruft sie manuell mit Effect.succeed oder Effect.fail auf. So wird die alte Callback-Welt in Effect übersetzt.
+
+Faustregel: async und sicher → promise. async, könnte fehlschlagen → tryPromise. Callback-API → async.
 -->
 
 ---
@@ -503,30 +528,66 @@ Erst wenn wir ihn explizit ausführen, passiert tatsächlich etwas. -->
 ---
 
 ```ts
+// für synchrone Effects
 const myEffect = Effect.succeed(42);
+const value = Effect.runSync(myEffect); //42
 
-// runSync – für synchrone Effects
-const value = Effect.runSync(myEffect);
-console.log(value); // 42
+// für asynchrone Effects
+const mySuccessfulPromise = Effect.runPromise(Effect.succeed(1)).then(
+  console.log,
+);
+console.log(myPromise);
+// Output: 1
 
-// runPromise – für asynchrone Effects
-const value2 = await Effect.runPromise(myEffect);
-console.log(value2); // 42
+const myFailedPromise = Effect.runPromise(Effect.fail("my error")).catch(
+  console.error,
+);
+/*
+Output:
+(FiberFailure) Error: my error
+*/
+```
 
-// runSyncExit – Fehler wird nicht geworfen, sondern als Wert zurückgegeben
+<!--
+- runSync führt einen Effect sofort aus und gibt den Wert direkt zurück – funktioniert nur bei synchronen Effects.
+
+- runPromise führt einen Effect als Promise aus – für asynchrone Effects.
+Gibt ein natives Promise zurück, das bei Erfolg resolved (then) und bei Fehler rejects (catch).
+Der Fehler erscheint als FiberFailure, Effects eigener Fehlertyp.
+
+Faustregel: sync Effect → runSync, async Effect → runPromise. Beide sind „Austrittspunkte" aus der Effect-Welt zurück in normales TypeScript. -->
+
+---
+
+```ts
+// Fehler wird nicht geworfen, sondern als Wert zurückgegeben
 const exit = Effect.runSyncExit(Effect.fail("etwas ist schiefgelaufen"));
 console.log(exit);
 // { _tag: 'Failure', cause: { _tag: 'Fail', error: 'etwas ist schiefgelaufen' } }
+
+// Fehler wird nicht geworfen, sondern als Wert zurückgegeben
+const exit = Effect.runPromiseExit(Effect.fail("etwas ist schiefgelaufen"));
+console.log(exit);
+// Promise {
+//   {
+//     _id: 'Exit',
+//     _tag: 'Failure',
+//     cause: { _id: 'Cause', _tag: 'Fail', failure: 'etwas ist schiefgelaufen' }
+//   }
+// }
 ```
 
 <!--
 
-Der Unterschied zwischen `runPromise` und `runSyncExit` / `runPromiseExit`:
-- Ohne `Exit`: Ein Fehler wird als Exception geworfen – aber das ist in Ordnung,
-  denn wir befinden uns bereits am Rand des Programms. Innerhalb des Effects
-  haben wir alle Fehler bereits sauber mit Kombinatoren wie `catchAll` behandelt.
-- Mit `Exit`: Der Fehler wird als Wert zurückgegeben – nützlich, wenn wir
-  das Ergebnis noch weiterverarbeiten wollen, z.B. für Logging oder Tests.
+- runSyncExit und runPromiseExit sind die „sicheren" Varianten
+
+sie werfen nie einen Fehler, sondern verpacken das Ergebnis in ein Exit-Objekt.
+
+Exit hat immer einen _tag: entweder Success (mit dem Wert) oder Failure (mit der cause).
+So kann man Erfolg und Fehler als normalen Wert behandeln und selbst entscheiden, was damit passiert – kein try/catch nötig.
+
+Faustregel: runSync/runPromise wenn Fehler als Exception okay sind, ...Exit-Varianten wenn man den Fehler als Wert weiterverarbeiten will.
+
 -->
 
 ---
@@ -546,8 +607,9 @@ const doubleDate = () => {
 ```
 
  <!--
-Bisher können wir nur einfache Effects erstellen und sie ausführen, um Werte zu erhalten.
-Was uns noch fehlt, ist die Möglichkeit, Effects miteinander zu komponieren – also zu verknüpfen.
+Bisher haben wir nur einfache Effects erstellt und ausgefuehrt, um Werte zu erhalten. Wir werden sie hier auch nicht komplexer machen.
+
+Was uns aber noch fehlt, ist die Möglichkeit, Effects miteinander zu kombinieren, sie also zu verknüpfen.
 
 Mit gewöhnlichen Funktionen ist das einfach: Wir rufen eine Funktion auf,
 nehmen ihren Rückgabewert und übergeben ihn an die nächste Funktion.
@@ -583,7 +645,7 @@ const doubleDate = Effect.sync(() => {
 Das hier ist ein Anti-Pattern: Effects innerhalb von anderen Effects auszuführen.
 Effects sollten nur an den äußersten Stellen des Programms ausgeführt werden –
 also zum Beispiel im Einstiegspunkt der Anwendung.
-Stattdessen verwenden wir Kombinatoren, um Effects zu komponieren. -->
+Stattdessen verwenden wir Kombinatoren, um Effects zu kombinieren. -->
 
 ---
 
@@ -602,10 +664,8 @@ ohne sie auszuführen. So bauen wir unser Programm Schritt für Schritt auf.
 ---
 
 ```ts
-const two = Effect.succeed(2);
-
-// map: Wert des Effects wird transformiert
-const doubled = Effect.map(two, (n) => n * 2);
+// Wert des Effects wird transformiert
+const doubled = Effect.map(Effect.succeed(2), (n) => n * 2);
 // Effect.Effect<number, never, never>
 
 // map: ❌ doppelt verpackt!
@@ -621,8 +681,12 @@ const saved = Effect.flatMap(doubled, (value) =>
 
 <!-- map nimmt also den Wert aus dem Effect, transformiert ihn, und verpackt das Ergebnis automatisch wieder in einen Effect.
 
-Haben wir eine transformation, die selbst wiederum ein Effect erstellt, dann benoetigen wir flatMap.
-map wuerde den Effect nur noch einmal in ein Effect verpacken:
+Gibt die Transformationsfunktion selbst einen Effect zurueck, dann ensteht ein doppelt verpackter Effect. Das wollen wir nicht.
+
+Hierfuer gibt es flatMap. Mit flatMap flatted man das Ergebnis zu einem einfachen Effect.
+
+Faustregel: Gibt die Transformationsfunktion einen Wert zurueck, dann map. Gibt sie einen Effect zurueck, dann flatMap.
+
 -->
 
 ---
@@ -641,6 +705,11 @@ console.log(Effect.runSync(combined));
 // Ergebnis: [{ name: "Alice" }, { theme: "dark" }]
 ```
 
+<!-- Wollen wir einen Wert nicht veraendern, sondern nur einen side effect ausfuehren, hier zb. loggen, dann kann man das mit tap machen. der wert wird unveraendert weitergegeben.
+
+all: nimmt ein array von unabhaengigen effekten und kombiniert sie zu einem einzigen effekt, dessen wert ein array der einzelergebnisse ist.
+  -->
+
 ---
 
 # Fehlerbehandlung
@@ -652,7 +721,8 @@ console.log(Effect.runSync(combined));
 - `either`: Verschiebe den Fehler in den Erfolgskanal
 
 <!--
-Wir haben jetzt gesehen, wie wir Effects erstellen und komponieren können.
+Wir haben jetzt gesehen, wie wir Effects erstellen, ausfuehren und kombinieren können.
+
 Aber was passiert, wenn etwas schiefläuft? Wie geht Effect nun so viel besser mit Fehlern um?
 -->
 
@@ -738,7 +808,7 @@ Der Fehlertyp verschwindet komplett, weil wir beide Fälle explizit behandelt ha
 ```ts
 // either: Fehler in den Erfolgskanal verschieben
 const result = Effect.either(getUser);
-// Effect<Either<User, NotFoundError>, never, never>
+// Effect<Either<NotFoundError, User>, never, never>
 
 // Either hat zwei Zustände: Left (Fehler) und Right (Erfolg)
 const message = Effect.map(result, (either) => {
@@ -755,21 +825,18 @@ const message = Effect.map(result, (either) => {
 
 <!--
 `either` ist besonders: Es verschiebt den Fehler in den Erfolgskanal als `Either`-Typ.
-So können wir den Fehler wie einen gewöhnlichen Wert weitergeben und später behandeln –
-ohne dass der Compiler uns sofort zur Fehlerbehandlung zwingt.
+So können wir den Fehler wie einen gewöhnlichen Wert weitergeben und den dann man mit map/flatMap behandeln.
+bei map und flatMap wird dir Either zwingend in die Hand gedrueckt. Der Compiler zwingt einen Left und Right zu behandeln.
 
-// Wir können nun mit map auf das Either reagieren, ohne Fehlerbehandlung zu erzwingen
-
-Der entscheidende Vorteil gegenüber try/catch:
-Der Compiler zwingt uns, alle möglichen Fehlertypen zu behandeln.
-Vergessen wir einen Fehlerfall, sehen wir das sofort im Typsystem – nicht erst zur Laufzeit.
+ Das ist der Unterschied zu try/catch:
+ nicht nur zur Laufzeit crashen, sondern zur Compile-Zeit gezwungen werden, alle Fehlerfälle zu behandeln.
 -->
 
 ---
 
 # Weitere wichtige Konzepte in Effect
 
-# Konzepte, die ihr spaeter auch verwenden werdet
+Konzepte, die ihr spaeter auch verwenden werdet
 
 - Schema: Datenvalidierung und -transformation
 - Context / Layer: Dependency Injection
@@ -794,19 +861,20 @@ Vergessen wir einen Fehlerfall, sehen wir das sofort im Typsystem – nicht erst
 
 <!--
 Wir haben jetzt die wichtigsten Grundbausteine von Effect kennengelernt:
-Effects erstellen, komponieren und Fehler behandeln.
+Effects erstellen, ausfuehren, kombinieren und Fehler behandeln. Wir haben uns den Effect Typen angeschaut und ich habe versucht anhand von leichten Beispielen euch die Vorzuege von Effect mitzugeben.
 
-Effect bietet aber noch viele weitere mächtige Konzepte.
+Effect hat eine steile Lernkurve und mag zu Beginn abstossend wirken. Es bietet aber sehr maechtige Konzepte, und wenn man sich erst einmal besser auskennt, sieht man die Vorteile gegenueber anderen Frameworks od. Libraries.
 
 Ich kann euch nur wirklich die Dokumentation ans Herz legen. Hier werden viele Beispiele aufgefuehrt und gut erklaert.
 
-Fragen zu unserer heutigen Session werde ich gerne versuchen zu beantworten.
 -->
 
 ---
 
-# Q & A
+# Links
 
 - https://effect.website
-- https://discord.com/
-- Effect Vienna - Meetup #2 - 27.05.26
+- https://effectful.co/
+- https://discord.com/invite/effect-ts
+- Effect Workshop von Ethan Niser, https://www.youtube.com/watch?v=Lz2J1NBnHK4&t=1350s
+- Effect Vienna - Meetup #2 - 27.05.26 - Registration: https://luma.com/c49s62t2
