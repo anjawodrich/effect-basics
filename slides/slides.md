@@ -13,12 +13,16 @@ info: |
   Eine interaktive Einführung in [Effect](https://effect.website)
 ---
 
+# Einführung in grundlegende Effect-Konzepte
+
+---
+
 # Effect macht unsere Programme leichter verständlich
 
 <!--
 Im Wesentlichen ist Effects größter Vorteil, dass es unsere Programme leichter verständlich macht.
 Das Ergebnis davon sind all die großen Schlagwörter, die man auf der Startseite sieht:
-„sicherer", „besser komponierbar", „besser beobachtbar".
+"Maximum Type-safety", „more composable, reusable and testable".
 
 Das sind alles großartige Dinge, aber der Kern davon ist ein Framework, das uns ermöglicht, auf eine Weise zu programmieren, die **leichter verständlich** ist.
 -->
@@ -29,8 +33,11 @@ Das sind alles großartige Dinge, aber der Kern davon ist ein Framework, das uns
 
   <v-clicks>
   
-  - Einführung in grundlegende Effect-Konzepte
-  - Beispiele aus der Praxis
+  - Effect, Funktionen und wofür das alles?
+  - Ausführen und Erstellen von Effekten
+  - Kombinatoren
+  - Fehlerbehandlung
+  - Weitere Effect Konzepte
   - Q & A
 
   </v-clicks>
@@ -46,8 +53,7 @@ layout: section
 # Was ist ein 'Effect'?
 
 <!-- Was ist eigentlich ein effekt??
-Die formale Definition von einem Effekt lautet:  Something brought about by a cause or agent
-also „Etwas, das durch eine Ursache oder einen Akteur hervorgebracht wird" -->
+Die formale Definition von einem Effekt lautet: -->
 
 ---
 
@@ -55,11 +61,14 @@ also „Etwas, das durch eine Ursache oder einen Akteur hervorgebracht wird" -->
 
 <ul>
   <li>"Something brought about by a cause or agent"</li>
-  <li v-click>Nebeneffekte?</li>
+  <li v-click>Side effects</li>
   <li v-click>Der `Effect`-Typ</li>
 </ul>
 
-<!-- Wenn wir Programme schreiben, haben wir Effekte, die sich auf die Außenwelt auswirken.
+<!-- Something brought about by a cause or agent
+also „Etwas, das durch eine Ursache oder einen Akteur hervorgebracht wird"
+
+Wenn wir Programme schreiben, haben wir Effekte, die sich auf die Außenwelt auswirken.
 Manche Programmiersprachen versuchen, diese Seiteneffekte zu strukturieren und einzufangen,
 damit sie leichter kontrollierbar sind.
 
@@ -150,7 +159,7 @@ Im ersten Beispiel verwenden wir `instanceof Error` um den Fehler zu erkennen,
 im zweiten Beispiel verwenden wir strict equals.
 Man könnte natürlich auch Tagged Errors verwenden.
 
-Das grundlegende Problem bleibt aber: Sobald wir Funktionen komponieren,
+Das grundlegende Problem bleibt aber: Sobald wir Funktionen kombinieren,
 wird die Fehlerbehandlung schnell unhandlich. -->
 
 ---
@@ -208,10 +217,11 @@ declare const bar: Effect<number, Error>;
 Ein Effect gibt entweder einen Value oder einen Error zurück,
 wobei Error standardmäßig `never` ist – d.h. dieser Effect kann nie einen Fehler werfen.
 
-Dieses Effect gibt entweder eine Zahl zurück oder einen Fehler vom Typ `Error`.
 
 Hier haben wir unser erstes Effect mit den Parametern `number` und `never`,
 was dasselbe ist wie `Effect<number>`. Es gibt also immer eine Zahl zurück und wirft nie einen Fehler.
+
+Dieses Effect gibt entweder eine Zahl zurück oder einen Fehler vom Typ `Error`.
 
 Der entscheidende Vorteil:
 Wir können Fehlertypen explizit im Typsystem beschreiben.
@@ -240,7 +250,7 @@ function getUser(db: DataBase, id: number): User {
 
 </v-click>
 
-<!-- Das Nächste, was wir mit Effect gewinnen, ist eine saubere Handhabung von Abhängigkeiten.
+<!-- Das Nächste, was wir mit Effect gewinnen, ist eine saubere Handhabung von dependencies.
 In diesem Beispiel wird die Datenbankabhängigkeit implizit importiert.
 
 Das macht es schwierig, die Implementierung auszutauschen – zum Beispiel in Tests.
@@ -255,20 +265,20 @@ Hauptsache, sie entspricht dem `DataBase`-Interface. -->
 function updateEmail(
   db: DataBase,
   logger: Logger,
-  telemetry: Telemetry,
+  emailService: EmailService,
   id: number,
   newEmail: string,
 ): User {
   const user = db.users.getById(id);
   db.users.updateEmail(id, newEmail);
   logger.info(`Updated email for user ${id}`);
-  telemetry.record("email-updated", { id });
+  emailService.sendConfirmation(newEmail);
   return user;
 }
 ```
 
 <!-- Das Problem ist, dass der Code selten so einfach bleibt.
-Bei vielen Abhängigkeiten wird die Parameterliste schnell unübersichtlich. -->
+Bei vielen dependencies wird die Parameterliste schnell unübersichtlich. -->
 
 ---
 
@@ -286,16 +296,16 @@ declare const getUser: Effect<User, NotFoundError, DataBase>;
 declare const updateEmail: Effect<
   User,
   NotFoundError,
-  DataBase | Logger | Telemetry
+  DataBase | Logger | EmailService
 >;
 ```
 
 <!-- prettier-ignore -->
 ```ts
 const runnable: Effect<User, NotFoundError, never> = 
-  provideDependencies(getUser, db);
+  provideService(getUser, db);
 const testable: Effect<User, NotFoundError, never> = 
-  provideDependencies(getUser, mockDb);
+  provideService(getUser, mockDb);
 ```
 
 </v-clicks>
@@ -305,7 +315,10 @@ Er beschreibt, welche Services ein Effect benötigt, um ausgeführt zu werden.
 
 Dieses Effect gibt einen `User` zurück, wirft im Fehlerfall einen `NotFoundError`,
 und benötigt eine `DataBase` als Service.
-Es beschreibt also nur, wie der Effect aussieht – noch ohne konkrete Implementierung. Hier sehen wir ein Effect, das gleich drei verschiedene Services benötigt.
+Es beschreibt also nur, wie der Effect aussieht – noch ohne konkrete Implementierung.
+
+
+Hier sehen wir ein Effect, das gleich drei verschiedene Services benötigt.
 
 Sobald wir die benötigten Services bereitstellen, verschwindet `Requirement` aus dem Typ.
 Der Effect wird zu `never` im Requirement-Parameter – er ist nun ausführbar.
@@ -351,11 +364,98 @@ Effect.runPromise(renderUser(1))
 <!-- Ein weiterer großer Vorteil von Effect ist die Abstraktion zwischen synchronem und asynchronem Code.
 
 In normalem JavaScript können wir asynchrone Funktionen nur aus anderen asynchronen Funktionen aufrufen –
-das sogenannte „Coloring Problem": async-Funktionen „färben" alles, was sie aufruft, ebenfalls async.
+das fuehrt zu einem „Coloring Problem": async-Funktionen „färben" alles, was sie aufruft, ebenfalls async.
 
 Mit Effect verschwindet dieses Problem – es gibt nur einen Typen, egal ob sync oder async:
 
 -->
+
+---
+
+# Erstellen von `Effect`s
+
+<br>
+
+<v-click>
+
+async, asyncEffect, asyncEither, asyncOption, die, dieMessage, dieSync, fail, failCause, failCauseSync, failSync, gen, never, none, promise, succeed, succeedNone, succeedSome, suspend, sync, unit, withClockScoped, withConsoleScoped, yieldNow
+
+</v-click>
+
+<v-click>
+
+- `succeed` / `fail` für Werte
+- `sync` / `try` für synchrone Funktionen
+- `promise` / `tryPromise` für asynchrone Funktionen
+- `async` für asynchrone Callbacks
+
+</v-click>
+
+<!-- Wir kommen nun zu dem Punkt, wo wir einen Effekt erstellen. Laut doku gibt es ueber 20 Funktionen, um einen Effect zu erstellen. Aber die werden wir uns heute nicht anschauen.
+
+Wir schauen uns heute diese 7 an.
+
+ -->
+
+---
+
+```ts
+// succeed / fail: für einfache Werte
+const success = Effect.succeed(42); // Effect<number, never, never>
+const failure = Effect.fail(new Error("etwas ist schiefgelaufen")); // Effect<never, Error, never>
+
+// sync / try: für synchrone Funktionen
+const now = Effect.sync(() => Date.now()); // Effect<number, never, never>
+
+// try: wenn die Funktion einen Fehler werfen könnte
+const parsed = Effect.try(() => JSON.parse("{ ungültiges json }")); // Effect<any, UnknownException, never>
+```
+
+---
+
+```ts
+// promise / tryPromise: für asynchrone Funktionen
+// promise: wenn die Promise nie rejected
+const user = Effect.promise(() => fetch("/api/user").then((r) => r.json())); // Effect<any, never, never>
+
+// tryPromise: wenn die Promise rejecten könnte
+const data = Effect.tryPromise(() => fetch("/api/user").then((r) => r.json())); // Effect<any, UnknownException, never>
+
+// async: für asynchrone Callbacks.
+const fileContent = Effect.async<string, Error>((resume) => {
+  fs.readFile("datei.txt", (err, data) => {
+    if (err) resume(Effect.fail(err));
+    else resume(Effect.succeed(data.toString()));
+  });
+});
+```
+
+<!--
+Der Unterschied zwischen `sync` und `try` bzw. `promise` und `tryPromise`:
+- async: fuer asynchrone Operationen. zwar kein promise, aber fs.readFile ist eine asynchrone operation.
+- Ohne `try`: Wir versprechen dem Compiler, dass kein Fehler auftreten kann
+- Mit `try`: Mögliche Fehler werden als `UnknownException` im Typsystem sichtbar
+-->
+
+---
+
+# Ausführen von `Effect`s
+
+### Nun haben wir einige Effects, aber sie tun nichts...
+
+<br>
+
+<v-click>
+
+- `runSync` für synchrone Effects
+- `runPromise` für asynchrone Effects
+- `runSyncExit` / `runPromiseExit` um den Fehler als Wert zu erhalten, statt ihn zu werfen
+
+</v-click>
+
+<!-- Wie wir am Anfang schon in der Definition gesehen haben, zeichnet Effekte aus, dass sie lazy sind. Sie tun also nichts, sie beschreiben lediglich was sie in der theorie machen.
+
+Wie koennen wir nun also Werte aus Effekten extrahieren. -->
 
 ---
 
@@ -399,52 +499,6 @@ Erst wenn wir sie aufrufen, tut sie etwas.
 Effects funktionieren ähnlich: Sie sind zunächst nur eine Beschreibung – ein Wert.
 Loggen wir einen Effect, sehen wir seine interne Struktur.
 Erst wenn wir ihn explizit ausführen, passiert tatsächlich etwas. -->
-
----
-
-# Erstellen von `Effect`s
-
-<br>
-
-<v-click>
-
-async, asyncEffect, asyncEither, asyncOption, die, dieMessage, dieSync, fail, failCause, failCauseSync, failSync, gen, never, none, promise, succeed, succeedNone, succeedSome, suspend, sync, unit, withClockScoped, withConsoleScoped, yieldNow
-
-</v-click>
-
-<v-click>
-
-- `succeed` / `fail` für Werte
-- `sync` / `try` für synchrone Funktionen
-- `promise` / `tryPromise` für asynchrone Funktionen
-- `async` für asynchrone Callbacks
-
-</v-click>
-
-<!-- Wir koemmen nun zu dem Punkt, wo wir einen Effekt erstellen.
-Wir schauen uns heute 7 funktionen an, die einen effekt erstellen.
-
-Laut doku gibt es ueber 20. Aber die werden wir uns heute nicht anschauen. -->
-
----
-
-# Ausführen von `Effect`s
-
-### Nun haben wir einige Effects, aber sie tun nichts...
-
-<br>
-
-<v-click>
-
-- `runSync` für synchrone Effects
-- `runPromise` für asynchrone Effects
-- `runSyncExit` / `runPromiseExit` um den Fehler als Wert zu erhalten, statt ihn zu werfen
-
-</v-click>
-
-<!-- Wie wir am Anfang schon in der Definition gesehen haben, zeichnet Effekte aus, dass sie lazy sind. Sie tun also nichts, sie beschreiben lediglich was sie in der theorie machen.
-
-Wie koennen wir nun also Werte aus Effekten extrahieren. -->
 
 ---
 
@@ -548,21 +602,32 @@ ohne sie auszuführen. So bauen wir unser Programm Schritt für Schritt auf.
 ---
 
 ```ts
-const two = 2;
-console.log(two); //2
+const two = Effect.succeed(2);
 
-// map: wert wird transformiert und gibt gewohnlichen Wert zurück
-const doubled = Effect.map(two, (date) => date * 2 // Wert kein Effect, sondern Nummer);
-console.log(doubled); // Effect.Effect<number, never, never>
+// map: Wert des Effects wird transformiert
+const doubled = Effect.map(two, (n) => n * 2);
+// Effect.Effect<number, never, never>
+
+// map: ❌ doppelt verpackt!
+const saved = Effect.map(doubled, (value) =>
+  Effect.tryPromise(() => db.save(value)),
+); // Effect<Effect<number>, never, never>
 
 // flatMap:
 const saved = Effect.flatMap(doubled, (value) =>
-  // Dieser Schritt gibt selbst wieder ein effect zurück
   Effect.tryPromise(() => db.save(value)),
-);
-console.log(saved); // Effect<void, UnknownException, never>
-// ohne flatMap: //Effect<Effect<void, UnknownException, never>, never, never>
+); // Effect<void, UnknownException, never>
+```
 
+<!-- map nimmt also den Wert aus dem Effect, transformiert ihn, und verpackt das Ergebnis automatisch wieder in einen Effect.
+
+Haben wir eine transformation, die selbst wiederum ein Effect erstellt, dann benoetigen wir flatMap.
+map wuerde den Effect nur noch einmal in ein Effect verpacken:
+-->
+
+---
+
+```ts
 // tap: Loggen, ohne den Wert zu verändern – der Effect gibt weiterhin den User zurück
 const withLogging = Effect.tap(saved, (value) =>
   Effect.sync(() => console.log("Gespeichert:", value)),
@@ -572,14 +637,9 @@ const withLogging = Effect.tap(saved, (value) =>
 const getUser = Effect.succeed({ name: "Alice" });
 const getConfig = Effect.succeed({ theme: "dark" });
 const combined = Effect.all([getUser, getConfig]);
-console.log(Effect.runSync(combined))
+console.log(Effect.runSync(combined));
 // Ergebnis: [{ name: "Alice" }, { theme: "dark" }]
 ```
-
-<!-- Der entscheidende Unterschied zu gewöhnlichen Funktionen:
-Wir komponieren hier nur Beschreibungen – nichts wird tatsächlich ausgeführt.
-Erst am Rand des Programms mit `runSync` oder `runPromise` passiert etwas.
--->
 
 ---
 
@@ -607,6 +667,7 @@ class NetworkError {
 }
 
 const getUser = Effect.fail(new NotFoundError());
+// Effect<never, NotFoundError, never>
 ```
 
 <!--
@@ -661,11 +722,6 @@ const message = Effect.match(getUser, {
   onSuccess: (user) => `Hallo, ${user.name}!`,
 });
 // Effect<string, never, never> – immer ein string, nie ein Fehler
-
-// either: Fehler in den Erfolgskanal verschieben
-const result = Effect.either(getUser);
-// Effect<Either<User, NotFoundError>, never, never>
-// Wir können nun mit map auf das Either reagieren, ohne Fehlerbehandlung zu erzwingen
 ```
 
 <!--
@@ -675,9 +731,34 @@ einheitliches Format zu bringen, z.B. für eine API-Antwort.
 `match` behandelt beide Fälle gleichzeitig – Erfolg und Fehler – und gibt immer denselben Typ zurück.
 Der Fehlertyp verschwindet komplett, weil wir beide Fälle explizit behandelt haben.
 
+-->
+
+---
+
+```ts
+// either: Fehler in den Erfolgskanal verschieben
+const result = Effect.either(getUser);
+// Effect<Either<User, NotFoundError>, never, never>
+
+// Either hat zwei Zustände: Left (Fehler) und Right (Erfolg)
+const message = Effect.map(result, (either) => {
+  if (either._tag === "Left") {
+    // Fehlerfall
+    return `Fehler: ${either.left._tag}`;
+  } else {
+    // Erfolgsfall
+    return `Hallo, ${either.right.name}!`;
+  }
+});
+// Effect<string, never, never>
+```
+
+<!--
 `either` ist besonders: Es verschiebt den Fehler in den Erfolgskanal als `Either`-Typ.
 So können wir den Fehler wie einen gewöhnlichen Wert weitergeben und später behandeln –
 ohne dass der Compiler uns sofort zur Fehlerbehandlung zwingt.
+
+// Wir können nun mit map auf das Either reagieren, ohne Fehlerbehandlung zu erzwingen
 
 Der entscheidende Vorteil gegenüber try/catch:
 Der Compiler zwingt uns, alle möglichen Fehlertypen zu behandeln.
@@ -725,3 +806,7 @@ Fragen zu unserer heutigen Session werde ich gerne versuchen zu beantworten.
 ---
 
 # Q & A
+
+- https://effect.website
+- https://discord.com/
+- Effect Vienna - Meetup #2 - 27.05.26
