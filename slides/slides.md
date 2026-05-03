@@ -1,54 +1,10 @@
 ---
-theme: default
-title: Effect Basics
-author: Anja Wodrich
-lineNumbers: false
-record: false
-highlighter: shiki
-drawings:
-  persist: false
-info: |
-  ## Effect Basics
-
-  Eine interaktive Einführung in [Effect](https://effect.website)
+layout: section
 ---
 
-# Einführung in grundlegende Effect-Konzepte
+# 🧱 Block 1 – Kontext & Mindset
 
-<!-- Folien basieren auf den Vortrag von Ethan Niser waehrend der @Effectful Days 2024.
-
-Link zu dem Vortrag befindet sich hinten in den Folien.
-
-Die Folien koennt ihr euch in Obsidian anschauen.
--->
-
----
-
-# Effect macht unsere Programme leichter verständlich
-
-<!--
-Im Wesentlichen ist Effects größter Vorteil, dass es unsere Programme leichter verständlich macht.
-Das Ergebnis davon sind all die großen Schlagwörter, die man auf der Startseite sieht:
-"Maximum Type-safety", „more composable, reusable and testable".
-
-Das sind alles großartige Dinge, aber der Kern davon ist ein Framework, das uns ermöglicht, auf eine Weise zu programmieren, die **leichter verständlich** ist.
--->
-
----
-
-# Agenda
-
-  <v-clicks>
-  
-  - Effect, Funktionen und wofür das alles?
-  - Ausführen und Erstellen von Effekten
-  - Kombinatoren
-  - Fehlerbehandlung
-  - Weitere Effect Konzepte
-
-  </v-clicks>
-
-<br>
+## Warum machen wir das überhaupt?
 
 ---
 
@@ -56,240 +12,423 @@ Das sind alles großartige Dinge, aber der Kern davon ist ein Framework, das uns
 layout: section
 ```
 
-# Was ist ein 'Effect'?
-
-<!-- Was ist eigentlich ein effekt??
-Die formale Definition von einem Effekt lautet: -->
+# Node.js für Java-Entwickler
 
 ---
 
-# Was ist ein 'Effect'?
+# Thread-per-Request vs. Event Loop
 
-<ul>
-  <li>"Something brought about by a cause or agent"</li>
-  <li v-click>Side effects</li>
-  <li v-click>Der `Effect`-Typ</li>
-</ul>
+<div class="grid grid-cols-2 gap-8">
 
-<!-- Something brought about by a cause or agent
-also „Etwas, das durch eine Ursache oder einen Akteur hervorgebracht wird"
+<div>
 
-Wenn wir Programme schreiben, haben wir Effekte, die sich auf die Außenwelt auswirken.
-Manche Programmiersprachen, wie Haskell, versuchen, diese Seiteneffekte zu strukturieren und einzufangen,
-damit sie leichter kontrollierbar sind.
+## Java (Thread-per-Request)
 
-Beispiele für Seiteneffekte:
-- Datenbankzugriffe
-- HTTP-Anfragen -> der Server koennte down sein und das Ergebnis anders als erwartet. das Ergebnis haengt also von etwas ausserhalb unseres Programms ab.
-- Schreiben in eine Datei -> Festplatte koennte voll sein, Berechtigungen fehlen.
-
-typescript hat das von haus aus nicht. und da kommen wir dann zu dem Effekt typen.
-
-Der Effect-Typen ist der Kern von Effect. Hierzu kommen wir aber spaeter noch.
-
-Geht man auf die Webseite von Effect, findet man folgende Definition:
--->
-
----
-
-```yaml
-layout: quote
+```
+Request 1 → Thread 1 (blockiert bei DB)
+Request 2 → Thread 2 (blockiert bei HTTP)
+Request 3 → Thread 3 (blockiert bei File I/O)
+...
+Request N → kein Thread mehr 😱
 ```
 
-> "An `Effect` is a description of a program that is lazy and immutable"
+- Jeder Request bekommt einen eigenen Thread
+- Thread **wartet** (blockiert) während I/O läuft
+- Threads sind teuer: ~1MB Stack pro Thread
+- Skalierung durch mehr Threads = mehr RAM
+
+</div>
+
+<div>
+
+## Node.js (Event Loop)
+
+```
+Request 1 → I/O starten → weiter ✓
+Request 2 → I/O starten → weiter ✓
+Request 3 → I/O starten → weiter ✓
+...
+I/O fertig → Callback ausführen
+```
+
+- **Ein** Thread für alle Requests
+- Wartet nie – gibt Kontrolle zurück
+- Ideal für I/O-lastige Services
+- Skalierung durch weniger Overhead
+
+</div>
+
+</div>
 
 <!--
-Drei Wörter stechen hier heraus:
+Java-Analogie: Stellt euch vor, ihr seid in einer Bäckerei.
 
-- Was ist ein Programm?
-    - Eine Reihe von Schritten – vielleicht ein kurzes JavaScript-Skript
-    - Erst wenn wir das Skript mit Node ausführen, wird es tatsächlich ausgeführt
-- Was bedeutet „lazy" (träge) sein?
-    - Arbeit verzögern, bis sie gebraucht wird
-    - Wir verzögern also die Ausführung des Skripts, bis wir es explizit starten
-    - Und selbst wenn wir es ausführen, sind manche Aspekte lazy
-    - Wir führen Zeile für Zeile aus und beenden bei einem nicht abgefangenen Fehler
-- Was bedeutet „immutable" (unveränderlich) sein?
-    - Nicht veränderbar sein
-    - Unser Skript hier ist also unveränderlich, nachdem wir es an Node übergeben haben
+Thread-per-Request: Jeder Kunde bekommt einen eigenen Bäcker, der neben ihm steht und wartet, bis der Kuchen fertig ist. Bei 1000 Kunden braucht ihr 1000 Bäcker.
+
+Event Loop: Ein Bäcker schiebt alle Kuchen in den Ofen, macht dann andere Dinge, und holt sie raus, wenn der Timer klingelt. Ein Bäcker, 1000 Kuchen.
+
+Node.js gewinnt also dann, wenn die meiste Zeit auf externe Systeme gewartet wird – Datenbank, HTTP-Calls, Dateien. Das ist bei APIs praktisch immer der Fall.
+-->
+
+---
+
+# Warum Node.js für I/O-lastige Services?
+
+```
+Typische API: 95% Warten, 5% Rechnen
+```
+
+<v-clicks>
+
+- **Datenbankabfrage**: 10–50ms Wartezeit
+- **HTTP-Call zu externem Service**: 50–500ms Wartezeit
+- **Datei lesen**: 1–10ms Wartezeit
+
+</v-clicks>
+
+<v-click>
+
+```
+Java Thread:  [----rechnen----][=====warten DB=====][rechnen][=====warten HTTP=====]
+              Thread blockiert die ganze Zeit
+
+Node.js:      [----rechnen----][  Event Loop macht andere Dinge  ][callback][callback]
+              Thread ist frei für andere Requests
+```
+
+</v-click>
+
+<v-click>
+
+### Ergebnis: Node.js kann mit einem Bruchteil der Ressourcen deutlich mehr gleichzeitige Verbindungen verwalten
+
+</v-click>
+
+<!--
+Das bedeutet nicht, dass Node besser ist als Java in allem.
+Für CPU-intensive Aufgaben (komplexe Berechnungen, Bildverarbeitung, ML-Inferenz) ist Node im Nachteil,
+weil ein blockierter Event Loop alle anderen Requests aufhält.
+Für API-Server und Microservices, die hauptsächlich I/O machen, ist Node ideal.
+-->
+
+---
+
+# Was macht der V8-Compiler?
+
+<v-clicks>
+
+```
+TypeScript → tsc → JavaScript → V8 → Maschinencode
+```
+
+- **V8** ist die JavaScript-Engine von Chrome – eingebettet in Node.js
+- Kein Interpreter: V8 **kompiliert** JavaScript zu nativem Maschinencode
+- **JIT-Compilation** (Just-in-Time): Code wird zur Laufzeit optimiert
+
+</v-clicks>
+
+<v-click>
+
+```js
+// V8 beobachtet: Diese Funktion wird immer mit Numbers aufgerufen
+function add(a, b) {
+  return a + b;
+}
+
+// V8 optimiert: kompiliert zu schnellem nativen Integer-Code
+// Wenn sich der Typ ändert → Deoptimierung → neu kompilieren
+```
+
+</v-click>
+
+<v-click>
+
+### Java-Analogie: Ähnlich wie die JVM – JIT-Kompilierung von Bytecode zu Maschinencode
+
+> V8 und die JVM haben denselben Kerngedanken: Plattformunabhängiger Code, der zur Laufzeit optimiert wird.
+
+</v-click>
+
+<!--
+Der entscheidende Unterschied zu Java:
+- Java kompiliert zu Bytecode (.class), den die JVM ausführt
+- TypeScript kompiliert zu JavaScript (.js), das V8 ausführt
+
+Beide nutzen JIT für Performance. V8 ist inzwischen extrem schnell – oft schneller als man erwarten würde für eine "Skriptsprache".
 -->
 
 ---
 
 ```yaml
-layout: fact
+layout: section
 ```
 
-# Funktionen!
-
-<!-- Was gewinnen wir mit Effect im Vergleich zu gewöhnlichen Funktionen? -->
+# TypeScript & der Compiler
 
 ---
 
+# Was macht `tsc` wirklich?
+
+<v-clicks>
+
+```
+TypeScript (.ts) ──tsc──▶ JavaScript (.js)
+```
+
+- `tsc` ist ein **Type-Checker + Transpiler**
+- Prüft Typen zur Compile-Zeit → wirft Fehler
+- Entfernt dann **alle** Typ-Annotationen
+- Das Ergebnis: reines JavaScript – keine Typen mehr
+
+</v-clicks>
+
+<v-click>
+
 ```ts
-type Function<Args, T> = (...args: Args) => T;
+// TypeScript
+const greet = (name: string): string => `Hello, ${name}!`;
+```
+
+```js
+// JavaScript (nach tsc)
+const greet = (name) => `Hello, ${name}!`;
+```
+
+</v-click>
+
+<v-click>
+
+### ⚠️ Types existieren nur zur Compile-Zeit – zur Laufzeit sind sie weg
+
+</v-click>
+
+<!--
+Das ist ein wichtiger Unterschied zu Java!
+
+In Java sind Typen zur Laufzeit verfügbar (Reflection, instanceof mit generics über Type Erasure hinaus...).
+In TypeScript gibt es zur Laufzeit kein string, number, User – nur JavaScript-Werte.
+
+Das bedeutet: Ihr könnt TypeScript-Typen nicht für Laufzeit-Validierung verwenden.
+Genau dafür brauchen wir später Effect Schema.
+-->
+
+---
+
+# Structural Typing vs. Nominal Typing
+
+<div class="grid grid-cols-2 gap-8">
+
+<div>
+
+## Java: Nominal Typing
+
+```java
+class Dog {
+  String name;
+  void bark() {}
+}
+
+class Cat {
+  String name;
+  void bark() {} // gleiche Methode!
+}
+
+void makeNoise(Dog d) { d.bark(); }
+
+Cat c = new Cat();
+makeNoise(c); // ❌ Compile-Fehler!
+             // Cat ist kein Dog
+```
+
+> Was zählt: **der Name** des Typs
+
+</div>
+
+<div>
+
+## TypeScript: Structural Typing
+
+```ts
+type Dog = {
+  name: string;
+  bark(): void;
+};
+
+type Cat = {
+  name: string;
+  bark(): void; // gleiche Struktur!
+};
+
+function makeNoise(d: Dog) {
+  d.bark();
+}
+
+const c: Cat = { name: "Mimi", bark: () => {} };
+makeNoise(c); // ✅ kein Fehler!
+// Cat hat dieselbe Struktur wie Dog
+```
+
+> Was zählt: **die Form** des Typs
+
+</div>
+
+</div>
+
+<!--
+Das ist einer der größten Gedankenwechsel für Java-Entwickler.
+
+In Java muss eine Klasse explizit implements SomeInterface sagen.
+In TypeScript ist ein Objekt kompatibel, wenn es die richtige Form hat – egal wie es heißt.
+
+Das macht TypeScript sehr flexibel, kann aber auch überraschen:
+Zwei völlig verschiedene Typen können kompatibel sein, wenn sie dieselbe Struktur haben.
+-->
+
+---
+
+# Warum Types zur Compile-Zeit verschwinden
+
+```ts
+// TypeScript: Validierung zur Compile-Zeit
+function processUser(user: User) {
+  console.log(user.name); // ✅ TypeScript weiß: name existiert
+}
+```
+
+<v-click>
+
+```js
+// JavaScript zur Laufzeit: Alle Types weg
+function processUser(user) {
+  console.log(user.name); // Was ist user wirklich? Keine Ahnung!
+}
+
+// Jemand ruft auf:
+processUser({ name: "Alice" }); // ✅
+processUser({ vorname: "Alice" }); // ❌ aber kein Fehler – runtime!
+processUser(null); // 💥 TypeError
+```
+
+</v-click>
+
+<v-click>
+
+### Lösung: Laufzeit-Validierung mit **Effect Schema**
+
+```ts
+import { Schema } from "@effect/schema";
+
+const User = Schema.Struct({ name: Schema.String });
+// Validiert zur Laufzeit UND gibt TypeScript-Typen zurück
+```
+
+</v-click>
+
+<!--
+Das ist der Grund, warum wir Effect Schema brauchen.
+TypeScript schützt uns nur, wenn wir selbst Code schreiben.
+An Systemgrenzen – HTTP-Requests, Datenbankresultate, externe APIs – kommen Daten von außen rein,
+wo TypeScript nichts versprechen kann.
+
+Schema ist die Brücke zwischen der unsicheren Außenwelt und unserem typsicheren Effect-Code.
+-->
+
+---
+
+```yaml
+layout: section
+```
+
+# Effect.ts Philosophie
+
+---
+
+# Warum `try/catch` nicht skaliert
+
+```ts
+async function getUser(id: string) {
+  const user = await db.findUser(id); // kann werfen
+  const profile = await api.getProfile(user.email); // kann werfen
+  const settings = await cache.get(user.id); // kann werfen
+  return { user, profile, settings };
+}
+```
+
+<v-clicks>
+
+```ts
+// Was kann hier alles schiefgehen?
+try {
+  const result = await getUser("123");
+} catch (e) {
+  // Was ist e? Error? string? UserNotFoundError? NetworkError?
+  // Wir wissen es nicht – der Typ ist `unknown`
+  console.error(e); // 🤷
+}
+```
+
+```ts
+// Java-Entwickler kennen das: Checked Exceptions
+// public User getUser(String id) throws UserNotFoundException, NetworkException
+// TypeScript hat das nicht – bis Effect.
+```
+
+</v-clicks>
+
+<!--
+Das Problem mit try/catch:
+1. Der Typ des Fehlers ist unknown – kein Compile-Zeit-Schutz
+2. Man vergisst leicht, Fehler zu behandeln
+3. Bei vielen verschachtelten Calls wird es unübersichtlich
+
+Java-Devs kennen Checked Exceptions – die zwingen zur Fehlerbehandlung.
+Effect bringt das nach TypeScript, aber eleganter.
+-->
+
+---
+
+# Railway-Oriented Programming
+
+```
+Normale Programmierung:
+─────────────────────────────────────────▶ Erfolg
+         💥 Exception wirft alles aus der Bahn
+
+Railway-Oriented Programming:
+──────────────────────────────────────────▶ Erfolg (Happy Path)
+──────────────────────────────────────────▶ Fehler (Error Track)
 ```
 
 <v-click>
 
 ```ts
-type SaferFunction<Args, T, E> = (...args: Args) => T | E;
+// Statt: Fehler können überall unkontrolliert explodieren
+// Mit Effect: Fehler sind Werte auf einem eigenen "Gleis"
+
+const getUser = (id: string): Effect<User, UserNotFoundError, never> => ...
+const getProfile = (email: string): Effect<Profile, NetworkError, never> => ...
+
+// Beide Gleise (Erfolg + Fehler) werden sauber durch die Pipeline geführt
+const result = pipe(
+  getUser("123"),
+  Effect.flatMap(user => getProfile(user.email))
+  // Fehlertyp: UserNotFoundError | NetworkError – automatisch kombiniert!
+);
 ```
 
 </v-click>
 
-<br><br>
+<!--
+Railway-Oriented Programming ist ein Begriff von Scott Wlaschin (F#-Community).
+Die Idee: Ein Programm ist wie eine Eisenbahn. Es gibt zwei Gleise – Erfolg und Fehler.
+Jede Funktion kann eine Weiche sein: Sie nimmt Input vom Erfolgsgleis, und gibt entweder Erfolg oder Fehler zurück.
 
-<v-click>
-
-```ts
-declare function Foo(): "baz" | "bar" | Error;
-const result = Foo();
-const error = result instanceof Error;
-
-declare function Foo2(): "baz" | "bar";
-const result2 = Foo2();
-const error = result2 !== "baz";
-```
-
-</v-click>
-
-<!-- Hier sehen wir einen gewöhnlichen Funktionstypen. Wir haben eine Funktion,
-die Argumente als Parameter entgegennimmt und einen Wert zurückgibt.
-Das Problem mit dieser Typisierung ist, dass Fehler hier nicht modelliert werden.
-Zwar können wir Fehler mit try/catch abfangen, aber der Typ verrät uns nicht,
-welche Art von Fehler auftreten kann.
-
-Wir könnten einen sichereren Typen definieren, der eine Union zurückgibt –
-also entweder einen Fehler oder einen Wert. Das ist aber auch nicht ideal,
-wie wir gleich sehen werden. Das Problem bei einer Union ist, dass es schwer wird, Fehler zu unterscheiden.
-
-Im ersten Beispiel verwenden wir `instanceof Error` um den Fehler zu erkennen,
-im zweiten Beispiel verwenden wir strict equals.
-Man könnte natürlich auch Tagged Errors verwenden.
-
-Das grundlegende Problem bleibt aber: Sobald wir Funktionen kombinieren,
-wird die Fehlerbehandlung schnell unhandlich. -->
+Effect implementiert genau das. Der Vorteil: Ihr seht im Typ immer, was schiefgehen kann.
+-->
 
 ---
 
-```ts
-declare function Inner(): "baz" | "bar" | Error;
-
-function Outer(): number | Error {
-  const result = Inner();
-  if (result instanceof Error) {
-    return result;
-  }
-  return result.length;
-}
-```
-
-<br>
-
-<h2 v-click>Gezwungen, Fehler an <b>jeder</b> einzelnen Stelle zu behandeln, auch wenn es uns egal ist</h2>
-
-<!-- Anhand dieses Beispiels sehen wir das Problem kombinierter Funktionen mit Unions.
-
-Wir haben eine äußere Funktion `Outer`, die eine innere Funktion `Inner` aufruft –
-beide können Fehler zurückgeben.
-
-Wir wollen den Rückgabewert von `Inner` nur dann weiterverwenden, wenn kein Fehler aufgetreten ist.
-Also müssen wir manuell prüfen, ob `result` ein `instanceof Error` ist, bevor wir weitermachen können.
-
-Bei vielen verschachtelten Funktionen wird das schnell unübersichtlich. -->
-
----
-
-## `Effect`s sind anders
-
-<br><br>
-
-```ts
-type Effect<Value, Error = never> = /* unimportant */;
-```
-
-<br>
-
-```ts
-declare const foo: Effect<number, never>;
-// also the same as Effect<number>
-```
-
-<br>
-
-```ts
-declare const bar: Effect<number, Error>;
-```
-
-<!-- Effect hat einen eigenen Error-Typ-Parameter.
-Ein Effect gibt entweder einen Value oder einen Error zurück,
-wobei Error standardmäßig `never` ist – d.h. dieser Effect kann nie einen Fehler werfen.
-
-
-Hier haben wir unser erstes Effect mit den Parametern `number` und `never`,
-was dasselbe ist wie `Effect<number>`. Es gibt also immer eine Zahl zurück und wirft nie einen Fehler.
-
-Dieses Effect gibt entweder eine Zahl zurück oder einen Fehler vom Typ `Error`.
-
-Der entscheidende Vorteil:
-Wir können Fehlertypen explizit im Typsystem beschreiben.
-Das löst das vorherige Problem mit zusammengesetzten Funktionen elegant –
-dazu kommen wir aber noch. -->
-
----
-
-```ts
-import { db } from "./db";
-
-function getUser(id: number): User {
-  return db.users.getById(id);
-}
-```
-
-<br>
-
-<v-click>
-
-```ts
-function getUser(db: DataBase, id: number): User {
-  return db.users.getById(id);
-}
-```
-
-</v-click>
-
-<!-- Das Nächste, was wir mit Effect gewinnen, ist eine saubere Handhabung von dependencies.
-In diesem Beispiel wird die Datenbankabhängigkeit implizit importiert.
-
-Das macht es schwierig, die Implementierung auszutauschen – zum Beispiel in Tests.
-Eine bessere Lösung wäre, die Abhängigkeit als Funkationsparameter zu übergeben.
-
-So können wir in Tests entweder eine echte Datenbank oder eine In-Memory-Datenbank übergeben –
-Hauptsache, sie entspricht dem `DataBase`-Interface. -->
-
----
-
-```ts
-function updateEmail(
-  db: DataBase,
-  logger: Logger,
-  emailService: EmailService,
-  id: number,
-  newEmail: string,
-): User {
-  const user = db.users.getById(id);
-  db.users.updateEmail(id, newEmail);
-  logger.info(`Updated email for user ${id}`);
-  emailService.sendConfirmation(newEmail);
-  return user;
-}
-```
-
-<!-- Das Problem ist, dass der Code selten so einfach bleibt.
-Bei vielen dependencies wird die Parameterliste schnell unübersichtlich. -->
-
----
+# Der Effect-Typ als "beschriebenes Programm"
 
 ```ts
 type Effect<Value, Error = never, Requirement = never>
@@ -298,583 +437,710 @@ type Effect<Value, Error = never, Requirement = never>
 <v-clicks>
 
 ```ts
-declare const getUser: Effect<User, NotFoundError, DataBase>;
+//                   ┌─ Was kommt raus?
+//                   │        ┌─ Was kann schiefgehen?
+//                   │        │              ┌─ Was wird gebraucht?
+//                   ▼        ▼              ▼
+const getUser: Effect<User, NotFoundError, Database>;
 ```
 
 ```ts
-declare const updateEmail: Effect<
-  User,
-  NotFoundError,
-  DataBase | Logger | EmailService
->;
-```
+// Java-Entwickler: Das kennt ihr – aufgeteilt auf 3 verschiedene Konzepte:
+// Generics:             List<User>
+// Checked Exceptions:   throws UserNotFoundException
+// Dependency Injection: @Autowired Database db
 
-<!-- prettier-ignore -->
-```ts
-const runnable: Effect<User, NotFoundError, never> = 
-  provideService(getUser, db);
-const testable: Effect<User, NotFoundError, never> = 
-  provideService(getUser, mockDb);
+// Effect kombiniert alle drei in EINEM Typ:
+const getUser: Effect<User, NotFoundError, Database>;
+//             ^^^^^^  ^^^^  ^^^^^^^^^^^^  ^^^^^^^^
+//             Effect  <A,       E,            R>
 ```
 
 </v-clicks>
 
-<!-- Das führt uns zum dritten Typ-Parameter des Effect-Typen: `Requirement`.
-Er beschreibt, welche Services ein Effect benötigt, um ausgeführt zu werden.
+<!--
+Das ist die "Aha-Moment"-Folie für Java-Entwickler.
 
-Dieses Effect gibt einen `User` zurück, wirft im Fehlerfall einen `NotFoundError`,
-und benötigt eine `DataBase` als Service.
-Es beschreibt also nur, wie der Effect aussieht – noch ohne konkrete Implementierung.
+Effect<A, E, R> ist nicht kompliziert – es ist nur eine Zusammenfassung von Dingen, die Java-Devs schon kennen, nur in einem einzigen Typen ausgedrückt.
 
-
-Hier sehen wir ein Effect, das gleich drei verschiedene Services benötigt.
-
-Sobald wir die benötigten Services bereitstellen, verschwindet `Requirement` aus dem Typ.
-Der Effect wird zu `never` im Requirement-Parameter – er ist nun ausführbar.
-Im Test können wir einfach eine Mock-Datenbank übergeben. -->
-
----
-
-# Sync vs Async
-
-<br>
-
-```ts
-// Diese Funktion ist async, weil sie eine async Funktion aufruft
-declare async function getUser(id: number): Promise<User>;
-
-// Diese Funktion MUSS nun auch async sein, nur weil sie getUser aufruft
-async function renderUser(id: number): Promise {
-  const user = await getUser(id);
-  console.log(user);
-}
-
-// Und diese auch...
-async function main(): Promise {
-  await renderUser(1);
-}
-```
-
-<!-- Ein weiterer großer Vorteil von Effect ist die Abstraktion zwischen synchronem und asynchronem Code.
-
-In normalem JavaScript können wir asynchrone Funktionen nur aus anderen asynchronen Funktionen aufrufen –
-das fuehrt zu einem „Coloring Problem": async-Funktionen „färben" alles, was sie aufruft, ebenfalls async.
-
+A = Generics (was kommt raus)
+E = Checked Exceptions (was kann schiefgehen)
+R = Dependency Injection (was wird benötigt)
 -->
 
 ---
 
+# Effect ist "lazy" – eine Beschreibung, kein Aufruf
+
 ```ts
-// Kein async/await – einfach ein Effect
-const getUser = (id: number): Effect => ...
+// Normale Funktion: Wird sofort ausgeführt
+const now = Date.now(); // ← läuft JETZT
 
-// Kein async nötig – einfache Komposition
-const renderUser = (id: number): Effect =>
-pipe(getUser(id), Effect.map(user => console.log(user)))
-
-// Erst hier, am Rand des Programms, führen wir aus
-Effect.runPromise(renderUser(1))
+// Effect: Wird beschrieben, aber noch nicht ausgeführt
+const effectNow = Effect.sync(() => Date.now()); // ← läuft noch NICHT
 ```
-
-<!-- Mit Effect verschwindet dieses Problem – es gibt nur einen Typen, egal ob sync oder async: -->
-
----
-
-# Erstellen von `Effect`s
-
-<br>
 
 <v-click>
 
-async, asyncEffect, asyncEither, asyncOption, die, dieMessage, dieSync, fail, failCause, failCauseSync, failSync, gen, never, none, promise, succeed, succeedNone, succeedSome, suspend, sync, unit, withClockScoped, withConsoleScoped, yieldNow
+```ts
+// Erst hier passiert etwas – am Rand des Programms:
+Effect.runSync(effectNow); // ← JETZT läuft es
+```
 
 </v-click>
 
 <v-click>
 
-- `succeed` / `fail` für Werte
-- `sync` / `try` für synchrone Funktionen
-- `promise` / `tryPromise` für asynchrone Funktionen
-- `async` für asynchrone Callbacks
+```ts
+// Java-Analogie: Callable vs. direkte Ausführung
+Callable<Long> now = () -> System.currentTimeMillis(); // beschrieben
+now.call();  // ausgeführt
+
+// Oder: CompletableFuture.supplyAsync(() -> ...) ist auch lazy
+```
 
 </v-click>
-
-<!-- Wir kommen nun zu dem Punkt, wo wir einen Effekt erstellen. Laut doku gibt es ueber 20 Funktionen, um einen Effect zu erstellen. Aber die werden wir uns heute nicht anschauen.
-
-Wir schauen uns heute diese 7 an.
-
- -->
-
----
-
-```ts
-// succeed / fail: für einfache Werte
-const success = Effect.succeed(42); // Effect<number, never, never>
-const failure = Effect.fail(new Error("etwas ist schiefgelaufen")); // Effect<never, Error, never>
-
-// sync / try: für synchrone Funktionen
-const now = Effect.sync(() => Date.now()); // Effect<number, never, never>
-
-// try: wenn die Funktion einen Fehler werfen könnte
-const parsed = Effect.try(() => JSON.parse("{ ungültiges json }")); // Effect<any, UnknownException, never>
-```
 
 <!--
-succeed / fail wrappen einfache, bereits bekannte Werte in einen Effect – kein Code wird ausgeführt, nur ein Wert verpackt.
+Diese Eigenschaft – lazy evaluation – ist fundamental für Effect.
+Sie ermöglicht es, Programme wie Lego-Bausteine zusammenzusetzen, ohne sie sofort auszuführen.
+Ihr baut erst die komplette Beschreibung, und führt sie dann einmal am Ende aus.
 
-sync wrapt eine synchrone Funktion, die keinen Fehler werfen kann. Der Rückgabetyp im Fehler-Slot ist never.
-
-try ist wie sync, aber für Funktionen die potenziell werfen können – z.B. JSON.parse.
-Effect fängt den Fehler automatisch ab und verpackt ihn als UnknownException im Fehler-Slot.
-Kein try/catch nötig.
-
-Faustregel: Wert schon bekannt → succeed/fail.
-Synchrone Funktion, sicher → sync.
-Synchrone Funktion, könnte werfen → try. -->
+Das ist auch der Grund, warum Testing so einfach ist: Ihr könnt den Effekt inspizieren und transformieren, bevor er je ausgeführt wird.
+-->
 
 ---
 
+# Block 1 – Zusammenfassung
+
+<v-clicks>
+
+- **Node.js**: Event Loop statt Threads → weniger Ressourcen, mehr Verbindungen
+- **V8**: JIT-Compiler, ähnlich der JVM – plattformunabhängig, schnell
+- **TypeScript**: Typen nur zur Compile-Zeit → Laufzeit-Validierung separat nötig
+- **Structural Typing**: Form zählt, nicht der Name (anders als Java)
+- **Effect**: `Effect<A, E, R>` = Generics + Checked Exceptions + DI in einem Typen
+- **Railway**: Fehler als Werte auf eigenem "Gleis" – kein unkontrolliertes `throw`
+
+</v-clicks>
+
+<v-click>
+
+### Nächster Schritt: Unsere ersten Effects schreiben 💻
+
+</v-click>
+
+<!--
+Kurze Pause hier, Fragen sammeln.
+Dann geht's los mit echtem Code.
+-->
+
+---
+
+## layout: section
+
+# TypeScript & Effect vs. Java
+
+## Warum wir uns das Leben leichter machen
+
+---
+
+# Dependency Management
+
+<div class="grid grid-cols-2 gap-8">
+
+<div>
+
+## Java + Spring
+
+```java
+// Überall Annotationen, überall Magie
+@Service
+public class UserService {
+
+  @Autowired
+  private UserRepository userRepo;
+
+  @Autowired
+  private EmailService emailService;
+
+  @Autowired
+  private Logger logger;
+
+  public User getUser(String id) {
+    return userRepo.findById(id);
+  }
+}
+
+// Im Test: Spring Context hochfahren,
+// oder Mocks per Reflection injizieren
+@MockBean
+private UserRepository userRepo;
+```
+
+> Dependencies sind **implizit** – nur durch Annotationen erkennbar
+
+</div>
+
+<div>
+
+## Effect (R-Parameter)
+
 ```ts
-// promise / tryPromise: für asynchrone Funktionen
-// promise: wenn die Promise nie rejected
-const user = Effect.promise(() => fetch("/api/user").then((r) => r.json())); // Effect<any, never, never>
-
-// tryPromise: wenn die Promise rejecten könnte
-const data = Effect.tryPromise(() => fetch("/api/user").then((r) => r.json())); // Effect<any, UnknownException, never>
-
-// async: für asynchrone Callbacks.
-const fileContent = Effect.async<string, Error>((resume) => {
-  fs.readFile("datei.txt", (err, data) => {
-    if (err) resume(Effect.fail(err));
-    else resume(Effect.succeed(data.toString()));
+// Dependencies stehen im Typ – keine Magie
+const getUser = (
+  id: string,
+): Effect<
+  User,
+  NotFoundError,
+  UserRepository | Logger // ← sichtbar im Typ!
+> =>
+  Effect.gen(function* () {
+    const repo = yield* UserRepository;
+    const log = yield* Logger;
+    yield* log.info(`getUser: ${id}`);
+    return yield* repo.findById(id);
   });
-});
+
+// Im Test: einfach einen anderen Layer geben
+const testLayer = Layer.mergeAll(MockUserRepository.layer, TestLogger.layer);
+Effect.runPromise(getUser("123").pipe(Effect.provide(testLayer)));
 ```
 
+> Dependencies sind **explizit** – der Compiler zwingt dich, alle bereitzustellen
+
+</div>
+
+</div>
+
 <!--
-promise wrаpt eine async Funktion, die nie rejecten wird – der Fehler-Slot bleibt never. Vertrauensvorschuss an die API.
+Der fundamentale Unterschied:
 
-tryPromise ist die sichere Variante: rejectet die Promise doch, fängt Effect den Fehler als UnknownException ab. Im Zweifel immer tryPromise bevorzugen.
+In Spring weißt du nicht, welche Dependencies eine Klasse wirklich braucht,
+ohne den Source Code zu lesen. Der Compiler hilft dir nicht.
 
-async ist für Callback-basierte APIs, die kein Promise zurückgeben – z.B. Node's fs.readFile.
-Man bekommt eine resume-Funktion und ruft sie manuell mit Effect.succeed oder Effect.fail auf. So wird die alte Callback-Welt in Effect übersetzt.
-
-Faustregel: async und sicher → promise. async, könnte fehlschlagen → tryPromise. Callback-API → async.
+In Effect stehen alle Abhängigkeiten im Typ. Der Compiler beschwert sich,
+wenn du versuchst, einen Effect auszuführen, ohne alle Requirements bereitzustellen.
+Kein Spring-Context, kein @MockBean, kein Reflection.
 -->
 
 ---
 
-# Ausführen von `Effect`s
-
-### Nun haben wir einige Effects, aber sie tun nichts...
-
-<br>
-
-<v-click>
-
-- `runSync` für synchrone Effects
-- `runPromise` für asynchrone Effects
-- `runSyncExit` / `runPromiseExit` um den Fehler als Wert zu erhalten, statt ihn zu werfen
-
-</v-click>
-
-<!-- Wie wir am Anfang schon in der Definition gesehen haben, zeichnet Effekte aus, dass sie lazy sind. Sie tun also nichts, sie beschreiben lediglich was sie in der theorie machen.
-
-Wie koennen wir nun also Werte aus Effekten extrahieren. -->
-
----
-
-# Ausführung
+# Dependency Management – der Compile-Zeit-Vorteil
 
 ```ts
-const foo = () => Date.now();
+const getUser: Effect<User, NotFoundError, UserRepository | Logger>;
+```
+
+<v-clicks>
+
+```ts
+// Vergessen, den Logger bereitzustellen:
+Effect.runPromise(getUser("123").pipe(Effect.provide(UserRepository.live)));
+// ❌ TypeScript Error:
+// Argument of type 'Effect<User, NotFoundError, Logger>'
+// is not assignable to parameter of type 'Effect<User, NotFoundError, never>'
+//                                                                    ^^^^^
+//                                  Logger fehlt noch!
 ```
 
 ```ts
-console.log(foo); // [Function: foo]
+// Erst wenn ALLE Requirements erfüllt sind, lässt der Compiler runPromise zu:
+Effect.runPromise(
+  getUser("123").pipe(
+    Effect.provide(UserRepository.live),
+    Effect.provide(Logger.live),
+  ),
+); // ✅ Requirement = never → kann ausgeführt werden
 ```
 
-```ts
-console.log(foo()); // 1707076796922
-```
-
-<br>
-
-<v-click>
-
-```ts
-const effectFoo = Effect.sync(() => Date.now());
-```
-
-```ts
-console.log(effectFoo);
-// { _id: 'Effect', _op: 'Sync', i0: [Function: foo] }
-```
-
-```ts
-console.log(Effect.runSync(effectFoo)); // 1707076796922
-```
-
-</v-click>
-
-<!-- Funktionen sind in JavaScript Objekte – also Werte.
-Loggen wir den Wert einer Funktion, erhalten wir die Funktion selbst.
-Erst wenn wir sie aufrufen, tut sie etwas.
-
-Effects funktionieren ähnlich: Sie sind zunächst nur eine Beschreibung – ein Wert.
-Loggen wir einen Effect, sehen wir seine interne Struktur.
-Erst wenn wir ihn explizit ausführen, passiert tatsächlich etwas. -->
-
----
-
-```ts
-// für synchrone Effects
-const myEffect = Effect.succeed(42);
-const value = Effect.runSync(myEffect); //42
-
-// für asynchrone Effects
-const mySuccessfulPromise = Effect.runPromise(Effect.succeed(1)).then(
-  console.log,
-);
-console.log(myPromise);
-// Output: 1
-
-const myFailedPromise = Effect.runPromise(Effect.fail("my error")).catch(
-  console.error,
-);
-/*
-Output:
-(FiberFailure) Error: my error
-*/
-```
+</v-clicks>
 
 <!--
-- runSync führt einen Effect sofort aus und gibt den Wert direkt zurück – funktioniert nur bei synchronen Effects.
+Das ist der Killer-Feature von Effects R-Parameter für Java-Entwickler:
 
-- runPromise führt einen Effect als Promise aus – für asynchrone Effects.
-Gibt ein natives Promise zurück, das bei Erfolg resolved (then) und bei Fehler rejects (catch).
-Der Fehler erscheint als FiberFailure, Effects eigener Fehlertyp.
+Ihr habt das Äquivalent von "checked dependencies" – genauso wie Java Checked Exceptions
+euch zwingt, Fehler zu behandeln, zwingt Effect euch, alle Dependencies bereitzustellen.
 
-Faustregel: sync Effect → runSync, async Effect → runPromise. Beide sind „Austrittspunkte" aus der Effect-Welt zurück in normales TypeScript. -->
-
----
-
-```ts
-// Fehler wird nicht geworfen, sondern als Wert zurückgegeben
-const exit = Effect.runSyncExit(Effect.fail("etwas ist schiefgelaufen"));
-console.log(exit);
-// { _tag: 'Failure', cause: { _tag: 'Fail', error: 'etwas ist schiefgelaufen' } }
-
-// Fehler wird nicht geworfen, sondern als Wert zurückgegeben
-const exit = Effect.runPromiseExit(Effect.fail("etwas ist schiefgelaufen"));
-console.log(exit);
-// Promise {
-//   {
-//     _id: 'Exit',
-//     _tag: 'Failure',
-//     cause: { _id: 'Cause', _tag: 'Fail', failure: 'etwas ist schiefgelaufen' }
-//   }
-// }
-```
-
-<!--
-
-- runSyncExit und runPromiseExit sind die „sicheren" Varianten
-
-sie werfen nie einen Fehler, sondern verpacken das Ergebnis in ein Exit-Objekt.
-
-Exit hat immer einen _tag: entweder Success (mit dem Wert) oder Failure (mit der cause).
-So kann man Erfolg und Fehler als normalen Wert behandeln und selbst entscheiden, was damit passiert – kein try/catch nötig.
-
-Faustregel: runSync/runPromise wenn Fehler als Exception okay sind, ...Exit-Varianten wenn man den Fehler als Wert weiterverarbeiten will.
-
+Und das alles ohne Reflection, ohne Annotationen, ohne Framework-Magie.
 -->
 
 ---
 
-# Programme aufbauen
+# Pattern Matching
 
-- Bisher sind unsere Programme ziemlich begrenzt
+<div class="grid grid-cols-2 gap-8">
+
+<div>
+
+## Java (bis Java 21)
+
+```java
+// Klassisch: instanceof + Cast
+Object result = getResult();
+
+if (result instanceof UserNotFoundError) {
+  UserNotFoundError e = (UserNotFoundError) result;
+  return "User " + e.getId() + " not found";
+} else if (result instanceof NetworkError) {
+  NetworkError e = (NetworkError) result;
+  return "Network: " + e.getStatusCode();
+} else if (result instanceof User) {
+  User u = (User) result;
+  return "Hello, " + u.getName();
+} else {
+  throw new IllegalStateException("Unknown");
+  // Compiler prüft nicht, ob alle Fälle abgedeckt!
+}
+```
+
+</div>
+
+<div>
+
+## TypeScript + Effect
 
 ```ts
-const getDate = () => Date.now();
-const double = (x) => x * 2;
+// Discriminated Union + exhaustive matching
+type Result =
+  | { _tag: "UserNotFoundError"; id: string }
+  | { _tag: "NetworkError"; statusCode: number }
+  | { _tag: "User"; name: string };
 
-const doubleDate = () => {
-  const date = getDate();
-  return double(date);
+const message = (result: Result): string => {
+  switch (result._tag) {
+    case "UserNotFoundError":
+      return `User ${result.id} not found`;
+    case "NetworkError":
+      return `Network: ${result.statusCode}`;
+    case "User":
+      return `Hello, ${result.name}!`;
+    // ❌ Compiler-Fehler, wenn ein Fall fehlt!
+  }
 };
 ```
 
- <!--
-Bisher haben wir nur einfache Effects erstellt und ausgefuehrt, um Werte zu erhalten. Wir werden sie hier auch nicht komplexer machen.
+</div>
 
-Was uns aber noch fehlt, ist die Möglichkeit, Effects miteinander zu kombinieren, sie also zu verknüpfen.
+</div>
 
-Mit gewöhnlichen Funktionen ist das einfach: Wir rufen eine Funktion auf,
-nehmen ihren Rückgabewert und übergeben ihn an die nächste Funktion.
+<!--
+Java 21 hat Pattern Matching für switch eingeführt – aber das ist noch neu und hat Einschränkungen.
 
-Wie machen wir das aber mit Effects?
-
+TypeScript hat das von Anfang an, und der Compiler prüft Vollständigkeit (Exhaustiveness Checking).
+Das heißt: Wenn ihr später einen neuen Fehlertyp hinzufügt, zeigt euch der Compiler
+SOFORT alle Stellen, die ihr noch behandeln müsst. Kein Suchen per grep.
 -->
 
 ---
 
-```ts
-const getDate = Effect.sync(() => Date.now());
-const double = (x) => x * 2;
-```
+# Pattern Matching – Exhaustiveness Checking
 
 ```ts
-const doubleDate = Effect.sync(() => {
-  const date = Effect.runSync(getDate);
-  return double(date);
-});
-```
+type Status =
+  | { _tag: "Active" }
+  | { _tag: "Inactive" }
+  | { _tag: "Suspended"; reason: string };
 
-<br>
-<br>
+function describe(s: Status): string {
+  switch (s._tag) {
+    case "Active":
+      return "Nutzer ist aktiv";
+    case "Inactive":
+      return "Nutzer ist inaktiv";
+    // "Suspended" vergessen!
+  }
+}
+```
 
 <v-click>
 
-## Führe `Effect`s an den **RÄNDERN** deines Programms aus
+```ts
+// ❌ TypeScript Error:
+// Function lacks ending return statement and return type does not include 'undefined'.
+// → Compiler weiß: "Suspended" wurde nicht behandelt
+
+// Wenn ihr später einen neuen Status hinzufügt:
+type Status = ... | { _tag: "Banned"; until: Date };
+// → Compiler zeigt ALLE Stellen, die aktualisiert werden müssen
+```
+
+</v-click>
+
+<v-click>
+
+### In Java: Der Compiler schweigt – erst zur Laufzeit crasht es
 
 </v-click>
 
 <!--
-Das hier ist ein Anti-Pattern: Effects innerhalb von anderen Effects auszuführen.
-Effects sollten nur an den äußersten Stellen des Programms ausgeführt werden –
-also zum Beispiel im Einstiegspunkt der Anwendung.
-Stattdessen verwenden wir Kombinatoren, um Effects zu kombinieren. -->
+Das ist einer der größten Produktivitätsgewinne in TypeScript vs. Java.
 
----
+In Java habt ihr bei sealed classes + switch expressions mittlerweile auch Exhaustiveness Checking (Java 17+).
+Aber es funktioniert nicht bei normalen Klassen, nicht bei instanceof-Chains, und nicht überall consistent.
 
-# Kombinatoren!
-
-- `map`: Transformiere den Wert eines Effects
-- `flatMap`: Transformiere den Wert eines Effects in einen anderen Effect
-- `tap`: Führe einen Seiteneffekt aus, ohne den Wert zu ändern
-- `all`: Führe mehrere Effects zu einem einzigen Effect zusammen
-
-<!--
-Kombinatoren sind Funktionen, die Effects miteinander verknüpfen –
-ohne sie auszuführen. So bauen wir unser Programm Schritt für Schritt auf.
+In TypeScript ist das der Standard-Weg – und er funktioniert immer, ohne spezielle Syntax.
 -->
 
 ---
 
+# Pattern Matching mit Effect: `catchTag`
+
 ```ts
-// Wert des Effects wird transformiert
-const doubled = Effect.map(Effect.succeed(2), (n) => n * 2);
-// Effect.Effect<number, never, never>
+class UserNotFoundError extends Data.TaggedError("UserNotFoundError")<{
+  readonly id: string;
+}> {}
 
-// map: ❌ doppelt verpackt!
-const saved = Effect.map(doubled, (value) =>
-  Effect.tryPromise(() => db.save(value)),
-); // Effect<Effect<number>, never, never>
+class NetworkError extends Data.TaggedError("NetworkError")<{
+  readonly statusCode: number;
+}> {}
 
-// flatMap:
-const saved = Effect.flatMap(doubled, (value) =>
-  Effect.tryPromise(() => db.save(value)),
-); // Effect<void, UnknownException, never>
+const getUser = (id: string): Effect<User, UserNotFoundError | NetworkError, never> =>
+  // ...
 ```
 
-<!-- map nimmt also den Wert aus dem Effect, transformiert ihn, und verpackt das Ergebnis automatisch wieder in einen Effect.
-
-Gibt die Transformationsfunktion selbst einen Effect zurueck, dann ensteht ein doppelt verpackter Effect. Das wollen wir nicht.
-
-Hierfuer gibt es flatMap. Mit flatMap flatted man das Ergebnis zu einem einfachen Effect.
-
-Faustregel: Gibt die Transformationsfunktion einen Wert zurueck, dann map. Gibt sie einen Effect zurueck, dann flatMap.
-
--->
-
----
+<v-click>
 
 ```ts
-// tap: Loggen, ohne den Wert zu verändern – der Effect gibt weiterhin den User zurück
-const withLogging = Effect.tap(saved, (value) =>
-  Effect.sync(() => console.log("Gespeichert:", value)),
+// Gezielt auf einzelne Fehler reagieren – typsicher
+const result = getUser("123").pipe(
+  Effect.catchTag("UserNotFoundError", (e) =>
+    Effect.succeed({ name: "Gast", id: e.id }),
+  ),
+  // Typ jetzt: Effect<User, NetworkError, never>
+  // → UserNotFoundError behandelt, NetworkError noch offen
+  Effect.catchTag("NetworkError", (e) =>
+    Effect.fail(new ServiceUnavailableError()),
+  ),
+  // Typ jetzt: Effect<User, ServiceUnavailableError, never>
 );
-
-// all: Mehrere Effects gleichzeitig ausführen und die Ergebnisse zusammenführen
-const getUser = Effect.succeed({ name: "Alice" });
-const getConfig = Effect.succeed({ theme: "dark" });
-const combined = Effect.all([getUser, getConfig]);
-console.log(Effect.runSync(combined));
-// Ergebnis: [{ name: "Alice" }, { theme: "dark" }]
 ```
 
-<!-- Wollen wir einen Wert nicht veraendern, sondern nur einen side effect ausfuehren, hier zb. loggen, dann kann man das mit tap machen. der wert wird unveraendert weitergegeben.
-
-all: nimmt ein array von unabhaengigen effekten und kombiniert sie zu einem einzigen effekt, dessen wert ein array der einzelergebnisse ist.
-  -->
-
----
-
-# Fehlerbehandlung
-
-- `catchAll`: Erhole dich von allen Fehlern
-- `catchTag`: Erhole dich von einem spezifischen Fehler
-- `mapError`: Transformiere den Fehler eines Effects
-- `match`: Behandele beide Fälle
-- `either`: Verschiebe den Fehler in den Erfolgskanal
+</v-click>
 
 <!--
-Wir haben jetzt gesehen, wie wir Effects erstellen, ausfuehren und kombinieren können.
+catchTag ist im Grunde Pattern Matching für den Fehlerkanal.
+Und der Compiler trackt für euch, welche Fehler noch offen sind.
 
-Aber was passiert, wenn etwas schiefläuft? Wie geht Effect nun so viel besser mit Fehlern um?
+Das ist das Äquivalent zu Java Checked Exceptions – aber ohne das Boilerplate.
+In Java müsst ihr jeden catch-Block selbst schreiben und könnt Fehler leicht vergessen.
+In Effect zwingt euch der Compiler dazu, alle Fehler zu behandeln.
 -->
 
 ---
 
-```ts
-class NotFoundError {
-  readonly _tag = "NotFoundError";
-}
-class NetworkError {
-  readonly _tag = "NetworkError";
+# Union Types & Literal Types
+
+<div class="grid grid-cols-2 gap-8">
+
+<div>
+
+## Java
+
+```java
+// Enums für begrenzte Werte
+public enum Status {
+  ACTIVE, INACTIVE, SUSPENDED
 }
 
-const getUser = Effect.fail(new NotFoundError());
-// Effect<never, NotFoundError, never>
-```
+// Viel Boilerplate
+public enum Direction {
+  NORTH, SOUTH, EAST, WEST;
 
-<!--
-Wir definieren zunächst zwei Fehlerklassen mit einem `_tag` Feld.
-Dieses Tag ist wichtig – es ermöglicht uns später, gezielt auf einzelne Fehlertypen zu reagieren.
-
-`getUser` ist ein Effect, der immer einen `NotFoundError` wirft.
-Im Typsystem sehen wir das sofort: `Effect<never, NotFoundError, never>`
-
-Wie koennen wir nun mit den Fehlern umgehen?
--->
-
----
-
-```ts
-// catchAll: Alle Fehler abfangen und einen Standardwert zurückgeben
-const recovered = Effect.catchAll(getUser, (error) =>
-  Effect.succeed({ name: "Gast" }),
-);
-// Effect<User, never, never> – kein Fehler mehr möglich
-
-// catchTag: Nur einen bestimmten Fehler abfangen
-const recovered2 = Effect.catchTag(getUser, "NotFoundError", (error) =>
-  Effect.succeed({ name: "Gast" }),
-);
-// NetworkError würde hier weitergegeben werden
-```
-
-<!--
-`catchAll` fängt jeden Fehler ab – der Fehlertyp im Effect verschwindet komplett zu `never`.
-Das ist nützlich, wenn wir uns nicht für den genauen Fehlertyp interessieren.
-
-`catchTag` ist präziser: Wir reagieren nur auf `NotFoundError`.
-Hätte unser Effect auch einen `NetworkError`, würde dieser weitergegeben werden –
-der Compiler erinnert uns daran, dass wir ihn noch behandeln müssen.
-
-Manchmal wollen wir den Fehler aber nicht abfangen, sondern nur transformieren.
--->
-
----
-
-```ts
-// mapError: Den Fehler transformieren, z.B. für eine einheitliche Fehlerstruktur
-const mapped = Effect.mapError(getUser, (error) => ({
-  message: "Benutzer nicht gefunden",
-  code: 404,
-}));
-
-// match: Beide Fälle behandeln – Erfolg und Fehler
-const message = Effect.match(getUser, {
-  onFailure: (error) => "Fehler: Benutzer nicht gefunden",
-  onSuccess: (user) => `Hallo, ${user.name}!`,
-});
-// Effect<string, never, never> – immer ein string, nie ein Fehler
-```
-
-<!--
-`mapError` transformiert den Fehler, ohne ihn abzufangen – nützlich, um Fehler in ein
-einheitliches Format zu bringen, z.B. für eine API-Antwort.
-
-`match` behandelt beide Fälle gleichzeitig – Erfolg und Fehler – und gibt immer denselben Typ zurück.
-Der Fehlertyp verschwindet komplett, weil wir beide Fälle explizit behandelt haben.
-
--->
-
----
-
-```ts
-// either: Fehler in den Erfolgskanal verschieben
-const result = Effect.either(getUser);
-// Effect<Either<NotFoundError, User>, never, never>
-
-// Either hat zwei Zustände: Left (Fehler) und Right (Erfolg)
-const message = Effect.map(result, (either) => {
-  if (either._tag === "Left") {
-    // Fehlerfall
-    return `Fehler: ${either.left._tag}`;
-  } else {
-    // Erfolgsfall
-    return `Hallo, ${either.right.name}!`;
+  public Direction opposite() {
+    return switch (this) {
+      case NORTH -> SOUTH;
+      case SOUTH -> NORTH;
+      case EAST  -> WEST;
+      case WEST  -> EAST;
+    };
   }
-});
-// Effect<string, never, never>
+}
+
+// String-Parameter: Compiler hilft nicht
+void setTheme(String theme) { ... }
+setTheme("drak"); // Tippfehler – kein Fehler!
 ```
 
-<!--
-`either` ist besonders: Es verschiebt den Fehler in den Erfolgskanal als `Either`-Typ.
-So können wir den Fehler wie einen gewöhnlichen Wert weitergeben und den dann man mit map/flatMap behandeln.
-bei map und flatMap wird dir Either zwingend in die Hand gedrueckt. Der Compiler zwingt einen Left und Right zu behandeln.
+</div>
 
- Das ist der Unterschied zu try/catch:
- nicht nur zur Laufzeit crashen, sondern zur Compile-Zeit gezwungen werden, alle Fehlerfälle zu behandeln.
+<div>
+
+## TypeScript
+
+```ts
+// Literal Types: direkt aus Strings/Numbers
+type Status = "active" | "inactive" | "suspended";
+
+// Unions aus beliebigen Typen
+type Direction = "north" | "south" | "east" | "west";
+
+const opposite = (d: Direction): Direction => {
+  switch (d) {
+    case "north": return "south";
+    case "south": return "north";
+    case "east":  return "west";
+    case "west":  return "east";
+  }
+};
+
+// Literal Types als Parameter
+function setTheme(theme: "light" | "dark") { ... }
+setTheme("drak");
+// ❌ Error: Argument of type '"drak"' is not
+// assignable to parameter of type '"light" | "dark"'
+```
+
+</div>
+
+</div>
+
+<!--
+Literal Types sind einer der elegantesten Features von TypeScript.
+Statt einer ganzen Enum-Klasse zu schreiben, könnt ihr einfach die erlaubten Werte direkt hinschreiben.
+
+Der Compiler versteht das vollständig: Tippfehler werden sofort angezeigt, Exhaustiveness wird geprüft, Autocomplete funktioniert.
+
+In Java braucht ihr für sowas immer eine eigene Enum-Klasse mit all dem Boilerplate.
 -->
 
 ---
 
-# Weitere wichtige Konzepte in Effect
+# Union Types – komplexe Typen ohne Vererbung
 
-Konzepte, die ihr spaeter auch verwenden werdet
+```ts
+// Verschiedene Event-Typen – keine gemeinsame Basisklasse nötig
+type UserEvent =
+  | { type: "UserCreated"; userId: string; email: string }
+  | { type: "UserDeleted"; userId: string; deletedAt: Date }
+  | {
+      type: "EmailChanged";
+      userId: string;
+      oldEmail: string;
+      newEmail: string;
+    };
+```
 
-- Schema: Datenvalidierung und -transformation
-- Context / Layer: Dependency Injection
-- Config: Konfigurationswerte aus der Umgebung
-- Gen: Effects mit Generator-Syntax schreiben
+<v-click>
 
----
+```ts
+// Java: Basisklasse + 3 Subklassen + Vererbungshierarchie
+// TypeScript: Eine Zeile pro Variant – fertig
 
-# Fortgeschrittene Konzepte
+function handleEvent(event: UserEvent): string {
+  switch (event.type) {
+    case "UserCreated":
+      return `Willkommen, ${event.email}!`; // ✅ email existiert hier
+    case "UserDeleted":
+      return `Gelöscht am ${event.deletedAt}`; // ✅ deletedAt existiert hier
+    case "EmailChanged":
+      return `${event.oldEmail} → ${event.newEmail}`; // ✅ beide existieren hier
+    // Compiler prüft: alle Fälle abgedeckt?
+  }
+}
+```
 
-- Stream – Umgang mit mehreren Werten über Zeit
-- Schedule – Wiederholen und Retry-Logik
-- Ref – Zustandsverwaltung
-- Queue / PubSub – Kommunikation zwischen Fibers
-- Fiber – Nebenläufigkeit
-
-- STM – Atomare Transaktionen
-- Layer – Komplexe Dependency Graphs
-- Scope – Ressourcenverwaltung
-- FiberRef – Fiber-lokaler Zustand
-- Metric / Tracer – Observability
+</v-click>
 
 <!--
-Wir haben jetzt die wichtigsten Grundbausteine von Effect kennengelernt:
-Effects erstellen, ausfuehren, kombinieren und Fehler behandeln. Wir haben uns den Effect Typen angeschaut und ich habe versucht anhand von leichten Beispielen euch die Vorzuege von Effect mitzugeben.
+Das nennt sich Discriminated Union oder Tagged Union.
 
-Effect hat eine steile Lernkurve und mag zu Beginn abstossend wirken. Es bietet aber sehr maechtige Konzepte, und wenn man sich erst einmal besser auskennt, sieht man die Vorteile gegenueber anderen Frameworks od. Libraries.
+In Java würdet ihr dafür eine abstrakte Basisklasse Event brauchen,
+dann UserCreated extends Event, UserDeleted extends Event, EmailChanged extends Event,
+vielleicht noch ein Visitor-Pattern für das Matching...
 
-Ich kann euch nur wirklich die Dokumentation ans Herz legen. Hier werden viele Beispiele aufgefuehrt und gut erklaert.
-
+In TypeScript: Einfach hinschreiben. Der Compiler versteht, dass in case "UserCreated"
+nur die Felder von UserCreated verfügbar sind. Kein Cast, kein instanceof, keine Magie.
 -->
 
 ---
 
-# Links
+# Effect Schema – Laufzeit-Validierung mit Typen
 
-- https://effect.website
-- https://effectful.co/
-- https://discord.com/invite/effect-ts
-- Effect Workshop von Ethan Niser, https://www.youtube.com/watch?v=Lz2J1NBnHK4&t=1350s
-- Effect Vienna - Meetup #2 - 27.05.26 - Registration: https://luma.com/c49s62t2
+<div class="grid grid-cols-2 gap-8">
+
+<div>
+
+## Java
+
+```java
+// Jackson + Bean Validation: zwei separate Systeme
+public class User {
+
+  @NotNull
+  @Size(min = 1, max = 100)
+  private String name;
+
+  @NotNull
+  @Email
+  private String email;
+
+  @Min(0) @Max(150)
+  private int age;
+
+  // Getters, Setters, Builder...
+  // Validierung: separater Validator aufrufen
+  // Fehler: ConstraintViolationException
+}
+
+// Typ + Validierung sind getrennt → Synchronisierung nötig
+```
+
+</div>
+
+<div>
+
+## Effect Schema
+
+```ts
+import { Schema } from "@effect/schema";
+
+// Ein Schema = Typ + Validierung + Transformation
+const User = Schema.Struct({
+  name: Schema.String.pipe(Schema.minLength(1), Schema.maxLength(100)),
+  email: Schema.String.pipe(Schema.pattern(/.+@.+/)),
+  age: Schema.Number.pipe(Schema.between(0, 150)),
+});
+
+// TypeScript-Typ wird automatisch abgeleitet:
+type User = Schema.Schema.Type<typeof User>;
+// { name: string; email: string; age: number }
+```
+
+</div>
+
+</div>
+
+<!--
+In Java habt ihr typischerweise zwei Systeme:
+1. Klassen/Records für die Typen
+2. Bean Validation Annotationen für die Regeln
+
+Die können auseinanderdriften. Und der Typ sagt euch nicht, ob ein String valide ist oder nicht.
+
+Mit Effect Schema ist es ein System: Das Schema ist gleichzeitig der Typ und die Validierungsregel.
+Es ist unmöglich, einen User-Typ zu haben, ohne auch die Validierungsregeln zu haben.
+-->
+
+---
+
+# Effect Schema – Decode & Encode
+
+```ts
+const User = Schema.Struct({
+  name: Schema.String,
+  age: Schema.NumberFromString, // "42" → 42 automatisch!
+  role: Schema.Literal("admin", "user", "guest"),
+});
+
+type User = Schema.Schema.Type<typeof User>;
+// { name: string; age: number; role: "admin" | "user" | "guest" }
+```
+
+<v-click>
+
+```ts
+// Decode: unbekannte Daten → validierter Typ (mit Fehlerbehandlung)
+const decoded = Schema.decodeUnknown(User)({
+  name: "Alice",
+  age: "42", // String wird automatisch zu Number konvertiert
+  role: "admin",
+});
+// Effect<User, ParseError, never>
+
+// Fehlerfall: detaillierte Fehlermeldung
+Schema.decodeUnknown(User)({ name: "", age: "abc", role: "superuser" });
+// ParseError: {
+//   age: "abc" is not a valid number,
+//   role: "superuser" is not one of "admin" | "user" | "guest"
+// }
+```
+
+</v-click>
+
+<!--
+Das Killer-Feature ist die Kombination von Literal Types und Schema:
+
+Ihr definiert role: Schema.Literal("admin", "user", "guest")
+und bekommt damit AUTOMATISCH:
+1. Den TypeScript-Typ "admin" | "user" | "guest"
+2. Laufzeit-Validierung, die prüft ob der Wert einer der drei ist
+3. Detaillierte Fehlermeldungen, was falsch war
+
+Das alles ohne Jackson, ohne Bean Validation, ohne zwei verschiedene Systeme pflegen zu müssen.
+-->
+
+---
+
+# Schema + Union Types: Typsichere APIs
+
+```ts
+// Verschiedene Request-Typen als Union
+const CreateUserRequest = Schema.Struct({
+  _tag: Schema.Literal("CreateUser"),
+  name: Schema.String,
+  email: Schema.String,
+});
+
+const DeleteUserRequest = Schema.Struct({
+  _tag: Schema.Literal("DeleteUser"),
+  userId: Schema.String,
+});
+
+const UserRequest = Schema.Union(CreateUserRequest, DeleteUserRequest);
+type UserRequest = Schema.Schema.Type<typeof UserRequest>;
+```
+
+<v-click>
+
+```ts
+// Handler: vollständig typsicher, Compiler prüft alle Fälle
+function handleRequest(req: UserRequest): Effect<void, never, never> {
+  switch (req._tag) {
+    case "CreateUser":
+      return createUser(req.name, req.email); // ✅ name & email verfügbar
+    case "DeleteUser":
+      return deleteUser(req.userId); // ✅ userId verfügbar
+  }
+}
+```
+
+</v-click>
+
+<!--
+Das ist die Kombination, die wirklich mächtig wird:
+
+Schema validiert, dass eingehende Daten die richtige Form haben.
+Union Types + Discriminated Union sorgen dafür, dass der Handler vollständig ist.
+Der Compiler hilft euch an beiden Stellen.
+
+In Java: Jackson für JSON, Bean Validation für Constraints, Vererbungshierarchie für Varianten,
+Visitor-Pattern für das Dispatching... Das sind 4 verschiedene Systeme.
+
+In TypeScript + Effect: Ein Schema, ein Switch, fertig.
+-->
+
+---
+
+# Zusammenfassung: Effect vs. Java
+
+|                           | Java + Spring                                 | TypeScript + Effect                       |
+| ------------------------- | --------------------------------------------- | ----------------------------------------- |
+| **Dependency Management** | `@Autowired`, Reflection, Spring Context      | `Effect<A, E, R>`, Compile-Zeit-Prüfung   |
+| **Fehlerbehandlung**      | `try/catch`, Checked Exceptions               | Tagged Errors, `catchTag`, Typ-getrackt   |
+| **Pattern Matching**      | `instanceof` + Cast (oder Java 21 switch)     | Discriminated Union, Exhaustiveness-Check |
+| **Begrenzte Werte**       | `enum` mit Boilerplate                        | `"a" \| "b" \| "c"` – fertig              |
+| **Validierung**           | Jackson + Bean Validation (2 Systeme)         | Effect Schema (1 System)                  |
+| **Async**                 | `CompletableFuture`, Reactor, Virtual Threads | `Effect` – alles einheitlich              |
+
+<v-click>
+
+### Effect bringt euch das Beste aus beiden Welten:
+
+### Die Typsicherheit von Java – ohne das Boilerplate
+
+</v-click>
+
+<!--
+Kurze Pause für Fragen, dann geht's ins Live Coding.
+-->
