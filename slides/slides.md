@@ -13,15 +13,14 @@ drawings:
 ### Session 2: Unser Stack von innen
 
 <!--
-Letztes Mal haben wir uns angeschaut was Effect ist, wie der Effect-Typ aussieht,
-was Kombinatoren sind und wie man Fehler behandelt.
+Letztes Mal ging es darum, was Effect überhaupt ist:
+der Effect-Typ, Kombinatoren und Fehlerbehandlung.
 
-Heute machen wir etwas anderes: Wir nehmen ein einziges konkretes Beispiel –
-einen GET /users/42 Request – und ziehen es als roten Faden
-durch die gesamte Session.
-
-Am Ende haben wir lauffähigen Code, der alle Konzepte zusammenbringt.
-Fangen wir mit dem Problem an.
+Heute schauen wir uns an, wie das Ganze eigentlich im Stack landet.
+Also: Was macht Node.js intern?
+Wie passt Effect da hinein?
+Und wie bekommen wir Typsicherheit an den Stellen,
+wo Daten von außen kommen?
 -->
 
 ---
@@ -32,7 +31,8 @@ layout: "intro"
 
 ### Agenda
 
-<ul class="mt-2">
+<ul class="scale-85">
+Teil 1:
   <li>Das Problem: Blocking vs. Non-Blocking</li>
   <li>Wie löst Java das? Wie löst Node.js das?</li>
   <li>Node.js von innen: Event Loop & libuv</li>
@@ -42,17 +42,28 @@ layout: "intro"
   <li>Lösung: Effect Schema</li>
   <li>Structural Typing, Nominal Typing & Union Types</li>
   <li>Alles zusammen: Effect.gen</li>
+
+Teil 2:
+
+  <li>Coding Challenge</li>
 </ul>
 
 <!--
-Hier ist der Plan für heute – neun Stationen, alle am selben Beispiel.
+Wir nehmen heute einen einfachen Request als roten Faden:
+GET /users/42.
 
-Die ersten vier Stationen klären: Wie geht Node.js mit Warten um?
-Die nächsten drei klären: Wie gehen wir mit unbekannten Daten um?
-Dann verbinden wir beide Antworten mit Effect.gen.
+Daran schauen wir uns zwei große Themen an:
 
-Ungefähr 35 Minuten Theorie, dann bauen wir den Code live zusammen.
-Los geht's.
+Erstens:
+Wie Node.js mit Warten und I/O umgeht.
+
+Und zweitens:
+Wie wir mit unbekannten Daten umgehen,
+also DB-Ergebnissen, JSON usw.
+
+Am Ende verbinden wir beides mit Effect.gen.
+
+Nach dem Theorie-Teil gibt’s dann eine kleine Coding Challenge.
 -->
 
 ---
@@ -100,16 +111,19 @@ GET / users / 42;
 </div>
 
 <!--
-Ein einfaches Szenario, das jeder kennt.
+Der Ablauf hier ist eigentlich total banal:
 
-Der Server bekommt einen Request, fragt die Datenbank,
-wartet auf eine Antwort und schickt dann die Response zurück.
+Ein Request kommt rein,
+der Server fragt die Datenbank,
+wartet auf die Antwort
+und schickt dann den Response zurück.
 
-Die entscheidende Frage: Was passiert während der Server wartet?
-Können in dieser Zeit andere Requests bearbeitet werden?
+Was passiert eigentlich während dieses Wartens?
 
-Die Antwort hängt davon ab,
-wie der Server intern mit Warten umgeht.
+Steht der Server einfach herum?
+Oder kann er in der Zeit schon andere Requests bearbeiten?
+
+Und genau da unterscheiden sich verschiedene Runtime-Modelle.
 -->
 
 ---
@@ -174,18 +188,22 @@ wie der Server intern mit Warten umgeht.
 </div>
 
 <!--
-Es gibt zwei grundlegende Modelle wie Code mit Warten umgeht.
+Es gibt grundsätzlich zwei Arten,
+mit Warten umzugehen.
 
-Blocking: Der Thread, der den Request bearbeitet, steht still.
-Er belegt Speicher, verbraucht einen Slot – und tut nichts.
-Die CPU könnte in dieser Zeit andere Requests bearbeiten.
+Beim Blocking-Modell bleibt der Thread stehen,
+bis die DB antwortet.
+Der Request blockiert also aktiv Ressourcen.
 
-Non-blocking ist das Gegenteil: Die DB-Abfrage wird gestartet, der Thread kehrt sofort zurück.
-Wenn die Antwort kommt, wird sie verarbeitet.
+Beim Non-Blocking-Modell wird die Anfrage gestartet
+und der Thread macht sofort weiter.
+Der Response wird später verarbeitet,
+wenn er zurückkommt.
 
-Beide Modelle lösen das Problem – aber mit sehr unterschiedlichen Mitteln.
-Wie das konkret aussieht, zeigen Java und Node.js auf ganz verschiedene Arten.
-Fangen wir mit Java an.
+Beides funktioniert —
+aber die Architektur dahinter ist komplett unterschiedlich.
+
+Java und Node.js lösen das Problem deshalb auch sehr verschieden.
 -->
 
 ---
@@ -210,17 +228,19 @@ GET /users/99 → Thread N → DB warten ⏳
 </div>
 
 <!--
-Die klassische Java-Antwort: Thread-per-Request.
+Der klassische Java-Ansatz:
+ein Request bekommt einen eigenen Thread.
 
-Jeder eingehende Request bekommt einen eigenen Thread.
-Dieser Thread wartet auf die DB – blockiert – aber blockiert nur sich selbst.
-Andere Requests laufen in ihren eigenen Threads weiter.
+Wenn ein Request auf die DB wartet,
+dann blockiert er zwar —
+aber eben nur seinen eigenen Thread.
 
-Der Preis: Speicher.
-Jeder Thread hat seinen eigenen Call Stack, standardmäßig ~1MB in der JVM.
-Bei 200 gleichzeitigen Requests: 200MB allein für Stacks.
+Andere Requests laufen parallel weiter.
 
-Node.js wählt von Grund auf einen anderen Ansatz.
+Der Nachteil:
+Threads sind relativ teuer.
+Jeder braucht Speicher für seinen Stack
+und das skaliert irgendwann nicht mehr gut.
 -->
 
 ---
@@ -246,65 +266,62 @@ GET /users/44 → DB-Abfrage starten → ✓ weiter
 </div>
 
 <!--
-Node.js wählt einen anderen Weg: nie blockieren.
+Node.js geht genau in die andere Richtung.
 
-Ein einziger Thread für JavaScript-Code.
-Ein Prozess wird gestartet – und der Thread kehrt sofort zurück.
-Wenn die Antwort kommt, wird ein Callback ausgeführt.
+JavaScript läuft im Grunde auf einem einzigen Thread.
+Der startet die DB-Abfrage
+und gibt die Kontrolle sofort wieder frei.
 
-Der entscheidende Unterschied zu Java:
-In Java schreibst du Thread-Code und verwaltest Locks.
-In Node.js registrierst du Callbacks – keine Race Conditions, kein synchronized.
+Wenn die Antwort später zurückkommt,
+wird ein Callback ausgeführt.
 
-Aber wie funktioniert das technisch? Wer kümmert sich ums Warten,
-wenn der JavaScript-Thread es nicht tut?
-Das beantwortet der nächste Slide.
+Das bedeutet:
+Man arbeitet nicht mit vielen Threads,
+sondern registriert Arbeit,
+die später fortgesetzt wird.
 
-
-nur zur info:
-Stell dir vor, zwei Threads wollen gleichzeitig dieselbe Variable ändern.
-Race Condition ist das Problem: beide lesen den alten Wert, beide schreiben ihren neuen Wert – einer überschreibt den anderen. Das Ergebnis hängt davon ab, wer zufällig schneller ist. Schwer zu reproduzieren, schwer zu debuggen.
-Lock ist die Lösung: bevor ein Thread die Variable anfasst, sperrt er sie. Der andere Thread muss warten bis der Lock freigegeben wird. Nur einer darf gleichzeitig rein.
+Die Frage ist jetzt natürlich:
+Wer kümmert sich dann eigentlich ums Warten?
 -->
 
 ---
 
-### Node.js von innen
+### Node.js von innen: Event Loop
 
-<EventLoop />
+<div class="scale-90 origin-top-left mt-4">
+<video 
+  autoplay 
+  loop 
+  muted 
+  playsinline
+  src="/eventloop.mov"
+  class="w-full rounded"
+/>
+
+</div>
+a
+
 <!--
-Jetzt sehen wir live, wie der Event Loop denkt – am konkreten Beispiel.
+Hier sieht man den Event Loop in Aktion.
 
-Wir haben vier Zeilen Code: zwei synchrone console.log Aufrufe,
-ein setTimeout mit 0ms Delay, und ein Promise.
+Die wichtigen Punkte sind eigentlich:
 
-Klicken wir uns durch.
+Synchroner Code läuft immer zuerst.
+Also alles, was direkt auf dem Stack landet.
 
-Schritt 1-2: console.log('Start') landet direkt auf dem Call Stack und läuft sofort.
-Synchroner Code blockiert alles andere – er läuft immer zuerst durch.
+setTimeout geht nicht direkt in den Stack,
+sondern zuerst an libuv beziehungsweise die Runtime darunter.
 
-Schritt 3-4: setTimeout übergibt den Callback an libuv.
-Nicht an den Stack, nicht an eine Queue – erst mal an die Web APIs.
-Der Timer läuft im Hintergrund, der Haupt-Thread macht sofort weiter.
+Promises landen dagegen in der Microtask Queue.
 
-Schritt 5: Promise.resolve() ist sofort fertig.
-Der then-Callback landet in der Microtask Queue – nicht in der Macrotask Queue.
-Das ist der entscheidende Unterschied.
+Und das ist entscheidend:
+Microtasks werden immer vor normalen Tasks aus der Macrotask queue ausgeführt.
 
-Schritt 6: console.log('Ende') läuft. Stack ist jetzt leer.
-Timer ist abgelaufen – Callback wandert in die Macrotask Queue.
+Deshalb ist die Reihenfolge hier:
+Start → Ende → Promise → Timer.
 
-Schritt 7: Event Loop sieht: Stack leer. Was jetzt?
-Microtask Queue zuerst – immer. Promise-Callback kommt dran.
-
-Schritt 8: Microtask Queue ist leer. Jetzt erst die Macrotask Queue.
-Timer-Callback läuft.
-
-Die Reihenfolge: Start → Ende → Promise → Timer.
-Nicht weil Promise schneller ist – sondern weil Microtasks
-strukturell vor Macrotasks kommen. Das ist der Event Loop von innen.
-
-Und genau hier setzt Effect.ts auf – dazu kommen wir gleich.
+Nicht weil Promises „schneller“ wären,
+sondern weil der Event Loop sie priorisiert.
 -->
 
 ---
@@ -375,21 +392,26 @@ layout: default
   </div>
 
 <!--
-Effect.ts sitzt obendrauf – es ersetzt den Event Loop nicht, es nutzt ihn.
+Effect ersetzt den Event Loop nicht —
+es baut darauf auf.
 
-Effect-Code ist zunächst eine reine Beschreibung: nichts läuft.
-Erst Effect.runPromise oder runSync startet die Ausführung.
+Der Effect-Code selbst beschreibt erstmal nur,
+was passieren soll.
+Ausgeführt wird noch nichts.
 
-Dann erstellt die Effect-Runtime einen Root Fiber –
-einen leichtgewichtigen logischen Thread.
-runLoop() interpretiert die Effect-Kombinatoren: map, flatMap, und so weiter.
+Erst runPromise startet die Runtime.
+Dann wird ein Fiber erzeugt,
+also ein leichtgewichtiger logischer Thread.
 
-Entscheidend ist der Scheduler: Nach 2048 Operationen yieldet ein Fiber –
-er gibt Kontrolle zurück an den Event Loop via setImmediate.
-So können andere Fibers und andere I/O-Callbacks dran kommen.
+Die Runtime interpretiert dann Schritt für Schritt
+die Effect-Kombinatoren.
 
-Aber wenn die DB-Antwort zurückkommt – was ist das eigentlich für ein Wert?
-Das ist das nächste Problem.
+Und wichtig:
+Fibers yielden regelmäßig zurück an den Event Loop,
+damit andere Arbeit dazwischen laufen kann.
+
+Dadurch bleibt alles non-blocking,
+obwohl der Code sequentiell aussieht.
 -->
 
 ---
@@ -416,19 +438,19 @@ const user = await db.query("SELECT * FROM users WHERE id = $1", [42]);
 </div>
 
 <!--
-Wir haben das Warten-Problem gelöst.
+Damit haben wir das Warten-Problem gelöst.
 
-Aber jetzt taucht das nächste Problem auf:
-Was kommt eigentlich aus der DB zurück?
+Jetzt kommt aber das nächste:
+Was ist eigentlich der Typ der Daten,
+die aus der DB zurückkommen?
 
-Der Typ ist `any`. TypeScript weiß nichts über die Form der Daten.
-Das bedeutet: kein Autocomplete, keine Fehlermeldungen bei Tippfehlern,
-und keine Garantie dass die Daten zur Laufzeit die erwartete Form haben.
+TypeScript weiß darüber erstmal nichts.
 
-Das ist das Typen-Problem an der Grenze zwischen unserem Code und der Außenwelt.
-HTTP-Requests, DB-Ergebnisse, Environment-Variablen – alles kommt als `any` rein.
+Das betrifft immer die Grenze zur Außenwelt:
+HTTP, Datenbanken, Files, Environment-Variablen usw.
 
-Wie geht Java damit um? Und was macht TypeScript anders?
+Von außen kommt erstmal nur „irgendwas“ rein.
+Und genau da brauchen wir Laufzeit-Validierung.
 -->
 
 ---
@@ -461,7 +483,7 @@ User user = objectMapper
 
 ::right::
 
-<div v-click class="mt-12 mx-4 text-sm w-[550px]">
+<div class="mt-12 mx-4 text-sm w-[550px]">
 <ol>
 <li>Java-Bytecode enthält Typinformationen.</li>
 <li>Die JVM bewacht Typen zur Laufzeit.</li>
@@ -472,15 +494,16 @@ User user = objectMapper
 </div>
 
 <!--
-Java-Bytecode enthält noch Typinformationen – die JVM kennt den Typ zur Laufzeit.
+Java behält Typinformationen auch zur Laufzeit.
 
-Jackson liest JSON und deserialisiert es in ein typisiertes Objekt.
-Wenn das JSON nicht passt, gibt es eine Exception.
+Deshalb kann Jackson prüfen,
+ob das JSON wirklich zur Klasse passt.
 
-Das ist ein Runtime-Guard: die JVM und Jackson prüfen aktiv
-ob die Daten die erwartete Form haben.
+Wenn die Struktur falsch ist,
+gibt’s sofort eine Exception.
 
-TypeScript macht das anders – und das führt direkt zu einem Problem.
+Die Runtime selbst hilft also aktiv mit,
+Typfehler zu erkennen.
 -->
 
 ---
@@ -499,33 +522,29 @@ const user = JSON.parse(response);
 // kein Guard, kein Fehler
 ```
 
-<v-click>
-
 ```
 TypeScript → tsc → JavaScript → V8
                  ↑
          Typen verschwinden hier
 ```
 
-</v-click>
 </div>
 
 <!--
-Hier liegt das Problem.
+Bei TypeScript ist das anders.
 
-tsc macht zwei Dinge in einem Schritt:
-Erstens prüft er alle Typen und gibt Fehler aus wenn etwas nicht stimmt.
-Zweitens entfernt er alle Typ-Annotationen – reines JavaScript bleibt übrig.
+Der Compiler prüft Typen —
+und entfernt sie danach komplett.
 
-V8 führt JavaScript aus – es kennt keine TypeScript-Typen.
-JSON.parse gibt `any` zurück – TypeScript beschwert sich nicht
-wenn wir das einem User-Typ zuweisen, weil JSON.parse bereits `any` ist.
+Zur Laufzeit existieren sie nicht mehr.
 
-Zur Laufzeit: kein Crash, aber user.name könnte undefined sein.
-Stille Bugs – die schlimmste Art.
+JSON.parse liefert deshalb einfach irgendein Objekt zurück.
+Und wenn die Struktur falsch ist,
+merkt man das oft erst sehr spät.
 
-Die Lösung ist, Typen und Laufzeit-Validierung zusammenzubringen.
-Genau das macht Effect Schema.
+Das Problem ist also:
+TypeScript-Typen existieren nur beim Compilieren,
+nicht zur Laufzeit.
 -->
 
 ---
@@ -543,21 +562,16 @@ Schema<Type, Encoded, Requirements>
 </div>
 
 <!--
-Effect Schema löst das Problem mit einem einzigen Konzept:
-ein Objekt, das gleichzeitig Laufzeit-Validierung und TypeScript-Typ bereitstellt.
+Effect Schema verbindet genau diese beiden Welten.
 
-Der Schema-Typ hat drei Parameter.
-Type: der TypeScript-Typ nach dem Dekodieren – das was wir in unserem Code nutzen.
+Ein Schema ist gleichzeitig:
+ein Runtime-Validator
+und eine TypeScript-Typdefinition.
 
-Encoded: der Typ der Eingabe – meist unknown, string oder ein raw DB-Objekt.
-
-Requirements: optionale Abhängigkeiten, meistens leer.
-
-Decode und Encode sind die zwei Richtungen:
-Decode: von außen nach innen – unbekannte Daten werden validiert und getypt.
-Encode: von innen nach außen – typisierte Daten werden serialisiert.
-
-Für uns ist decode der wichtigste Schritt – schauen wir uns das konkret an.
+Das heißt:
+Wir definieren die Struktur einmal
+und bekommen daraus sowohl Validierung
+als auch den statischen Typ.
 -->
 
 ---
@@ -589,13 +603,15 @@ type User = typeof User.Type; // === type User = Schema.Schema.Type<typeof User>
 </div>
 
 <!--
-So sieht das konkret aus.
+Das Wichtige hier:
+Das Schema ist ein echter Runtime-Wert.
 
-Schema.Struct ist ein Wert zur Laufzeit – kein Typ der wegkompiliert wird.
-Er kann JSON prüfen, einen Fehler werfen wenn etwas nicht stimmt,
-und gibt uns gleichzeitig den TypeScript-Typ über typeof UserSchema.Type.
+Es kann also tatsächlich Daten prüfen.
 
-Wie nutzen wir das in der Praxis? Das sehen wir jetzt.
+Und gleichzeitig kann TypeScript daraus automatisch
+den passenden Typ ableiten.
+
+Wir schreiben die Struktur also nur einmal.
 -->
 
 ---
@@ -624,20 +640,17 @@ const getUser = (id: number) => Effect.gen(function* () {
 </div>
 
 <!--
-Schema.decodeUnknown nimmt einen unbekannten Wert –
-also das Rohergebnis der DB-Abfrage –
-und validiert ihn gegen das Schema.
+decodeUnknown nimmt unbekannte Daten entgegen
+und prüft sie gegen das Schema.
 
-Zwei Dinge passieren gleichzeitig:
-Erstens Laufzeit-Validierung – wir wissen zur Laufzeit ob die Daten stimmen.
-Zweitens TypeScript-Typ – der Compiler weiß danach was user enthält.
+Wenn die Struktur passt,
+bekommen wir einen sauber typisierten Wert zurück.
 
-Wenn die Daten nicht passen, gibt decodeUnknown einen typisierten Fehler zurück.
-Und das ist der Schlüssel: decodeUnknown gibt einen Effect zurück –
-Fehler sind also im Typ sichtbar, nicht nur zur Laufzeit.
+Wenn nicht,
+bekommen wir einen typisierten Fehler.
 
-Bevor wir das alles zusammensetzen, müssen wir noch ein Konzept klären,
-das direkt mit diesen typisierten Fehlern zusammenhängt: Structural Typing.
+Und genau deshalb gibt decodeUnknown selbst wieder einen Effect zurück:
+Validierung kann fehlschlagen.
 -->
 
 ---
@@ -663,16 +676,13 @@ Name zählt, nicht die Form.
 </div>
 
 <!--
-In Java zählt der Name des Typs – das nennt sich Nominal Typing.
+Java verwendet Nominal Typing.
 
-Cat ist nicht Dog – auch wenn beide dieselben Methoden haben.
-Der Compiler prüft die Typnamen, nicht die Struktur.
-Explizite Vererbungshierarchie ist erforderlich.
+Dort zählt der konkrete Typname.
+Auch wenn zwei Klassen dieselbe Struktur haben,
+sind sie nicht kompatibel.
 
-Das hat Vorteile: Man weiß immer, was ein Wert ist.
-Cat und Dog sind niemals versehentlich austauschbar.
 
-TypeScript entscheidet sich für einen anderen Ansatz.
 -->
 
 ---
@@ -700,31 +710,25 @@ Form zählt, nicht der Name.
 </div>
 
 <!--
-TypeScript nutzt Structural Typing – die Form zählt, nicht der Name.
+TypeScript macht das anders:
+Hier zählt die Form eines Objekts.
 
-Das wird auch Duck Typing genannt: wenn etwas wie eine Ente aussieht
-und quakt – ist es eine Ente.
-Kein explizites `implements` nötig.
+Wenn etwas dieselben Felder hat,
+gilt es als kompatibel. (Duck typing)
 
-Das ist sehr flexibel und reduziert Boilerplate.
-Aber es hat einen Nachteil: zwei Typen mit derselben Form sind austauschbar –
-auch wenn das semantisch nicht gewollt ist.
-
-Genau dieses Problem taucht bei Fehlertypen auf:
-Wenn zwei Fehlerklassen dieselben Felder haben, kann TypeScript sie nicht unterscheiden.
-Die Lösung sind Discriminated Unions – und die führen direkt zu catchTag, das ihr kennt.
+Das ist flexibel — man braucht weniger boilerplate code.
+es führt aber manchmal dazu,
+dass Typen austauschbar sind,
+obwohl man das gar nicht möchte.
 -->
 
 ---
 
-### Union Types & Discriminated Unions
+### Discriminated Unions
 
 <div class="mt-4 scale-70 origin-top-left w-[1200px]">
 
 ```ts
-// Union: ein Wert, mehrere mögliche Typen
-type Result = User | NotFoundError | NetworkError;
-
 // Discriminated Union: _tag macht Varianten unterscheidbar
 type AppError =
   | { _tag: "NotFoundError"; id: number }
@@ -746,23 +750,15 @@ switch (error._tag) {
 </div>
 
 <!--
-Union Types sind einer der größten Vorteile von TypeScript gegenüber Java.
+Deshalb arbeitet man oft mit einem _tag-Feld.
 
-User | NotFoundError | NetworkError bedeutet: einer von diesen drei.
-Das ist der E-Parameter in Effect<A, E, R> – ihr kennt das von catchTag.
+Das macht die einzelnen Varianten eindeutig unterscheidbar.
 
-Das _tag-Feld löst das Structural-Typing-Problem:
-Zwei Fehler mit denselben Feldern sind jetzt sicher unterscheidbar.
-TypeScript weiß im switch-Branch genau welche Felder verfügbar sind.
+TypeScript kann dann automatisch erkennen,
+in welchem Branch wir gerade sind
+und welche Felder dort existieren.
 
-In Java bräuchte man dafür eine Vererbungshierarchie, Enums, oder seit Java 17 sealed classes.
-TypeScript macht das mit einem | Zeichen – kein Boilerplate.
-
-Und catchTag aus Session 1 macht intern genau diesen switch auf _tag.
-Der E-Parameter akkumuliert Fehler als Union automatisch.
-
-Jetzt haben wir alle Konzepte beisammen.
-Zeit, alles zusammenzusetzen.
+Und genau dieses Prinzip nutzt später auch catchTag.
 -->
 
 ---
@@ -786,24 +782,22 @@ gen.next(); // { value: 3, done: true }
 ```
 
 </div>
-
-<v-click>
 Eine normale Funktion läuft durch bis sie fertig ist.
 Eine Generator-Funktion <strong>pausiert</strong> bei jedem `yield`, macht erst weiter wenn jemand `.next()` aufruft.
-</v-click>
 
 <!--
 Bevor wir Effect.gen anschauen, müssen wir kurz verstehen was dahinter steckt.
 
-Eine normale Funktion läuft von oben nach unten durch – kein Pausieren, kein Zurückspringen.
+Generatoren sind Funktionen,
+die pausieren und später fortgesetzt werden können.
 
-Eine Generator-Funktion ist anders. Das Sternchen nach function macht sie zu einem Generator.
-yield ist der Pausepunkt: die Funktion gibt einen Wert zurück und friert ein.
-Erst wenn von außen .next() aufgerufen wird, läuft sie weiter – bis zum nächsten yield.
+yield stoppt die Funktion an einer bestimmten Stelle.
 
-Das Wichtige: die Funktion merkt sich wo sie war. Lokale Variablen bleiben erhalten.
+Und erst wenn wieder .next() aufgerufen wird,
+läuft sie weiter.
 
-Aber was ist dann der Unterschied zwischen yield und yield*?
+Wichtig ist:
+Der komplette Zustand bleibt erhalten.
 -->
 
 ---
@@ -835,19 +829,17 @@ function* outer() {
 </div>
 
 <!--
-yield gibt einen einzelnen Wert nach außen und pausiert.
+yield gibt einen einzelnen Wert nach außen.
 
-yield* ist anders: es delegiert die Kontrolle komplett an einen anderen Generator.
-Alle Werte die der innere Generator produziert, werden direkt weitergegeben –
-als wären sie Teil des äußeren Generators.
+yield* delegiert dagegen an einen anderen Generator.
 
-Und genau das nutzt Effect.gen.
-yield* db.queryOne() bedeutet: delegiere an diesen Effect,
-warte auf sein Ergebnis, und mach dann hier weiter.
+Und genau das macht Effect.gen intern:
+yield* übergibt die Kontrolle an einen Effect,
+wartet auf dessen Ergebnis
+und setzt danach die Funktion fort.
 
-Effect.gen ist im Grunde ein Generator, der von außen .next() aufruft –
-und dabei den Event Loop nicht blockiert.
-Das sehen wir jetzt an unserem beispiel.
+Dadurch wirkt der Code synchron,
+ohne tatsächlich zu blockieren.
 -->
 
 ---
@@ -869,18 +861,15 @@ const decodeUser = Schema.decodeUnknown(User);
 ```
 
 </div>
-Unser Beispiel, jetzt vollständig:
 
 <!--
-Jetzt bauen wir den Code zusammen, den wir die ganze Session
-im Kopf hatten: GET /users/42, vollständig typisiert, mit Fehlerbehandlung.
+Jetzt setzen wir alles zusammen.
 
-Schritt 1: Schema definieren – das kennen wir bereits.
+Wir definieren zuerst das Schema —
+also die Grenze zwischen Außenwelt und Anwendung.
 
-Das Schema ist die Brücke zwischen der Außenwelt und unserem Code.
-Es gibt uns sowohl den Laufzeit-Guard als auch den TypeScript-Typ.
-
-Schritt 2 kommt auf dem nächsten Slide: die eigentliche Logik.
+Damit wissen wir später:
+Welche Datenform erwarten wir eigentlich?
 -->
 
 ---
@@ -895,7 +884,7 @@ class NotFoundError {
 
 const getUser = (id: number) =>
   Effect.gen(function* () {
-    const raw = yield* db.queryOne(...);
+    const raw = yield* db.queryDB(...);
 
     if (!raw) {
       return yield* Effect.fail(new NotFoundError(id));
@@ -910,19 +899,18 @@ const getUser = (id: number) =>
 </div>
 
 <!--
-Schritt 2: getUser implementieren.
+Hier passiert jetzt die eigentliche Arbeit.
 
-yield* db.queryOne: startet die DB-Abfrage, non-blocking – dank Event Loop.
-Wenn kein Ergebnis: Effect.fail mit einem typisierten NotFoundError.
-yield* decodeUser: validiert die Rohdaten gegen das Schema – dank Effect Schema.
+Die DB-Abfrage liefert Rohdaten.
 
-Der Rückgabetyp ist automatisch:
-Effect<User, NotFoundError | ParseError, never>
+Falls nichts gefunden wird,
+geben wir einen typisierten Fehler zurück.
 
-TypeScript zählt alle möglichen Fehler automatisch mit –
-als Discriminated Union, die wir gleich behandeln können.
+Und wenn Daten vorhanden sind,
+werden sie gegen das Schema validiert.
 
-Schritt 3: Fehlerbehandlung und Ausführung.
+Der interessante Teil:
+Der Fehlertyp entsteht automatisch als Union.
 -->
 
 ---
@@ -948,22 +936,15 @@ Effect.runPromise(program).then(console.log);
 </div>
 
 <!--
-Schritt 3: Fehlerbehandlung und Ausführung.
+Jetzt behandeln wir den Fehler über catchTag.
 
-catchTag behandelt NotFoundError anhand des _tag-Felds – exakt der Discriminated Union,
-die wir gerade besprochen haben.
-map transformiert das Ergebnis in eine HTTP-Response-Form.
-Effect.runPromise führt das Programm aus – das ist der einzige Punkt,
-wo wir den Effect-Kontext verlassen und den Event Loop tatsächlich anstoßen.
+Danach transformieren wir das Ergebnis
+in einen HTTP-Response.
 
-Was wir jetzt haben – und das ist der rote Faden der ganzen Session:
-Non-blocking I/O durch den Node.js Event Loop.
-Laufzeit-Validierung durch Effect Schema.
-Typisierte Fehler durch Discriminated Unions und catchTag.
-Lesbare sequentielle Syntax durch Effect.gen.
+Und erst runPromise startet wirklich die Ausführung.
 
-Das ist unser Stack – von innen.
-Fragen bevor wir anfangen?
+Ab hier übernimmt wieder die Runtime
+zusammen mit dem Event Loop.
 -->
 
 ---
@@ -986,21 +967,17 @@ Fragen bevor wir anfangen?
 </div>
 
 <!--
-Einmal durch die Tabelle – ein Satz pro Zeile.
+Heute ging es im Grunde um zwei Kernprobleme:
 
-Den Bogen schließen:
+Wie verarbeitet Node.js viele Requests gleichzeitig,
+ohne ständig Threads zu blockieren?
 
-Wir haben heute dasselbe Beispiel – GET /users/42 –
-durch den ganzen Stack gezogen.
+Und wie bekommen wir sichere Typen,
+obwohl Daten von außen erstmal unbekannt sind?
 
-Node.js löst das Warten-Problem mit dem Event Loop und libuv.
-Effect Fibers bauen darauf auf und geben uns faire Scheduling-Semantik.
-TypeScript verliert Typen zur Laufzeit – das ist das Typen-Problem.
-Effect Schema löst es: Laufzeit-Validierung und TypeScript-Typ in einem.
-Discriminated Unions geben uns typisierte Fehler ohne Boilerplate.
-Effect.gen fasst alles zusammen – lesbarer Code, volle Typsicherheit.
-
-Jetzt bauen wir das zusammen. Habt ihr noch Fragen?
+Node.js löst das erste Problem mit Event Loop und libuv.
+Effect Schema löst das zweite Problem durch Runtime-Validierung.
+Und Effect.gen verbindet beides in einer lesbaren Syntax.
 -->
 
 ---
@@ -1012,6 +989,7 @@ Node:
 - Node.js: https://nodejs.org/
 - libuv: https://docs.libuv.org/
 - V8: https://v8.dev/
+- Event Loop: https://nodeloops.com/
 
 Effect:
 
